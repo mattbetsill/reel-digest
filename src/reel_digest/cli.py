@@ -116,7 +116,7 @@ def _already_filed(source: str, config: Config) -> str | None:
     links = find_reel_links(source)
     if not links or not (config.context_dir / ".git").exists():
         return None
-    repo = ContextRepo(config.context_dir, config.context_git_name, config.context_git_email)
+    repo = ContextRepo.from_config(config)
     note = repo.find_note(links[0].shortcode)
     if note is None or note.parent == repo.path / "inbox":
         return None
@@ -126,7 +126,7 @@ def _already_filed(source: str, config: Config) -> str | None:
 def _cmd_init(args: argparse.Namespace, config: Config) -> int:
     from .repo import ContextRepo
 
-    repo = ContextRepo(config.context_dir, config.context_git_name, config.context_git_email)
+    repo = ContextRepo.from_config(config)
     created = repo.bootstrap()
     repo.check_categories_file()
     print(f"context repo {'created' if created else 'already set up'}: {repo.path}")

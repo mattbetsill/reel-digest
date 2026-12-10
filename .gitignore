@@ -21,3 +21,6 @@ dist/
 build/
 *.egg-info/
 compose.override.yaml
+
+# Deploy keys and other mounted secrets
+secrets/

@@ -4,15 +4,26 @@
 #
 #   cp deploy/compose.override.example.yaml compose.override.yaml
 #   mkdir -p data/context data/jobs data/state
-#   id -u; id -g        # put these in "user:" below if they aren't 1000
+#   id -u; id -g        # put these in "user:" and the build args below if they aren't 1000
 #
 # The container then runs as your user ID, so the notes in data/context are yours to
 # read, edit and back up. It is still not root and still has no capabilities.
 
 services:
   reel-digest:
+    build:
+      args:
+        APP_UID: "1000"
+        APP_GID: "1000"
     user: "1000:1000"
     volumes: !override
       - ./data/context:/data/context
       - ./data/jobs:/data/jobs
       - ./data/state:/data/state
+    # Optional: sync your notes to a private git remote (docs/notes-remote.md).
+    # secrets:
+    #   - notes_deploy_key
+
+# secrets:
+#   notes_deploy_key:
+#     file: ./secrets/notes_deploy_key

@@ -127,10 +127,9 @@ class Asker:
             self._sessions.pop(chat_id, None)
 
     def answer(self, chat_id: int, question: str) -> str:
-        repo = ContextRepo(
-            self.config.context_dir, self.config.context_git_name, self.config.context_git_email
-        )
+        repo = ContextRepo.from_config(self.config)
         repo.bootstrap()
+        repo.pull()  # answer from the latest notes, including edits made elsewhere
         with self._lock:
             session = self._sessions.get(chat_id)
         resume = session[0] if session and self.clock() - session[1] < SESSION_TTL_S else None

@@ -58,8 +58,9 @@ your notes.
 goals: the action items are only as good as this file.
 
 For an always-on Linux host, run it as a dedicated user with rootless Podman, Quadlet and
-the firewall rules: see **[docs/deploy.md](docs/deploy.md)**. To find out why each layer
-exists, see [docs/security.md](docs/security.md).
+the firewall rules: see **[docs/deploy.md](docs/deploy.md)**. To sync your notes to a
+private git repo you can clone anywhere, see [docs/notes-remote.md](docs/notes-remote.md).
+To find out why each layer exists, see [docs/security.md](docs/security.md).
 
 ## Bot commands
 

@@ -32,14 +32,17 @@ RUN uv sync --no-dev --no-editable $([ "$UPGRADE_YTDLP" = "1" ] || echo --locked
 FROM docker.io/library/python:3.12-slim-bookworm
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg git ca-certificates \
+ && apt-get install -y --no-install-recommends ffmpeg git openssh-client ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-# Non-root user. 10001 is arbitrary; deploy files map the host user onto it.
-RUN groupadd --gid 10001 app \
- && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /tmp/home --shell /usr/sbin/nologin app \
+# Non-root user. 10001 is arbitrary. To keep data in host folders you own, build with your
+# own IDs (compose.override.example.yaml does): ssh needs the running UID to exist here.
+ARG APP_UID=10001
+ARG APP_GID=10001
+RUN groupadd --gid "$APP_GID" app \
+ && useradd --uid "$APP_UID" --gid "$APP_GID" --no-create-home --home-dir /tmp/home --shell /usr/sbin/nologin app \
  && mkdir -p /data/context /data/jobs /data/state \
- && chown -R 10001:10001 /data
+ && chown -R "$APP_UID:$APP_GID" /data
 
 COPY --from=build /app/.venv /app/.venv
 COPY --chmod=755 scripts/verify-isolation.sh /usr/local/bin/verify-isolation.sh
@@ -55,7 +58,7 @@ ENV PATH=/app/.venv/bin:$PATH \
     JOBS_DIR=/data/jobs \
     STATE_DIR=/data/state
 
-USER 10001:10001
+USER app
 WORKDIR /data
 VOLUME ["/data/context", "/data/jobs", "/data/state"]
 

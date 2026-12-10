@@ -86,9 +86,7 @@ class Service:
         self.ingest_fn = ingest_fn
         self.move_fn = move_fn
         self.asker = asker or Asker(config)
-        self.repo = ContextRepo(
-            config.context_dir, config.context_git_name, config.context_git_email
-        )
+        self.repo = ContextRepo.from_config(config)
         self.store = JobStore(config.state_dir / "state.db", tz=config.tz)
         self.worker = Worker(self.store, self.process_reel, send, config.daily_reel_cap)
         self.windows: dict[int, Window] = {}
@@ -98,6 +96,8 @@ class Service:
     def start(self) -> None:
         self.repo.bootstrap()
         self.repo.check_categories_file()
+        self.repo.prepare()  # catch up with the remote and push anything not yet pushed
+        self.repo.push()
         resumed = self.store.requeue_interrupted()
         if resumed:
             log.info("re-queued %d interrupted job(s)", resumed)
@@ -309,5 +309,15 @@ class Service:
             lines.append(
                 f"Transcription audio, last 24 h: {used:.0f} s of {self.config.max_audio_s_per_day}"
             )
+        if self.config.context_git_remote:
+            from .repo import SYNC_STATE
+
+            if SYNC_STATE["error"]:
+                lines.append(f"Notes sync: FAILING ({SYNC_STATE['error']})")
+            elif SYNC_STATE["ok_at"]:
+                ok_at = time.strftime("%H:%M", time.localtime(float(SYNC_STATE["ok_at"])))
+                lines.append(f"Notes sync: ok, last push {ok_at}")
+            else:
+                lines.append("Notes sync: no push yet")
         lines.append(f"Last error: {w.last_error or 'none'}")
         return "\n".join(lines)

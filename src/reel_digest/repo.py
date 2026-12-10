@@ -7,12 +7,19 @@ between jobs and a failed agent run can be discarded with a checkout.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import shlex
 import shutil
 import subprocess
+import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
+
+if TYPE_CHECKING:
+    from .config import Config
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +27,10 @@ log = logging.getLogger(__name__)
 PROTECTED_FILES = ("profile.md", "categories.yaml")
 # Commits /undo may revert: filings, updates and moves made by the service.
 BOT_COMMIT_PREFIXES = ("reel:", "move:")
+NETWORK_TIMEOUT_S = 60
+
+# Outcome of the latest sync with CONTEXT_GIT_REMOTE, for /status. One process, one repo.
+SYNC_STATE: dict[str, object] = {"ok_at": None, "error": None}
 
 INDEX_TEMPLATE = """# Index
 
@@ -65,16 +76,74 @@ def resolve_in(base: Path, raw: str) -> Path:
 
 
 class ContextRepo:
-    def __init__(self, path: Path, name: str, email: str):
+    def __init__(
+        self,
+        path: Path,
+        name: str,
+        email: str,
+        *,
+        remote: str = "",
+        branch: str = "main",
+        ssh_key: Path | None = None,
+        known_hosts: Path | None = None,
+    ):
         self.path = path.expanduser().resolve()
         self.name = name
         self.email = email
+        self.remote = remote
+        self.branch = branch
+        self.ssh_key = ssh_key
+        self.known_hosts = known_hosts
+
+    @classmethod
+    def from_config(cls, config: Config) -> ContextRepo:
+        return cls(
+            config.context_dir,
+            config.context_git_name,
+            config.context_git_email,
+            remote=config.context_git_remote,
+            branch=config.context_git_branch,
+            ssh_key=config.context_git_ssh_key,
+            known_hosts=config.state_dir / "known_hosts",
+        )
 
     # ------------------------------------------------------------------ git
-    def git(self, *args: str, check: bool = True) -> str:
+    def git(self, *args: str, check: bool = True, network: bool = False) -> str:
         if shutil.which("git") is None:
             raise RepoError("git not found on PATH")
-        proc = subprocess.run(
+        try:
+            proc = self._run_git(args, network)
+        except subprocess.TimeoutExpired as exc:
+            raise RepoError(f"git {args[0]} timed out after {NETWORK_TIMEOUT_S} s") from exc
+        if check and proc.returncode != 0:
+            raise RepoError(f"git {args[0]} failed: {proc.stderr.strip() or proc.stdout.strip()}")
+        return proc.stdout
+
+    def _network_env(self) -> dict[str, str]:
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+        if self.ssh_key:
+            parts = [
+                "ssh",
+                "-i",
+                self.ssh_key.as_posix(),
+                "-o",
+                "IdentitiesOnly=yes",
+                "-o",
+                "BatchMode=yes",
+            ]
+            if self.known_hosts:
+                # Trust on first use, remembered in STATE_DIR (the container's HOME is tmpfs).
+                parts += [
+                    "-o",
+                    "StrictHostKeyChecking=accept-new",
+                    "-o",
+                    f"UserKnownHostsFile={self.known_hosts.as_posix()}",
+                ]
+            env["GIT_SSH_COMMAND"] = shlex.join(parts)
+        return env
+
+    def _run_git(self, args: tuple[str, ...], network: bool) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
             [
                 "git",
                 "-C",
@@ -91,10 +160,9 @@ class ContextRepo:
             text=True,
             encoding="utf-8",
             errors="replace",
+            env=self._network_env() if network else None,
+            timeout=NETWORK_TIMEOUT_S if network else None,
         )
-        if check and proc.returncode != 0:
-            raise RepoError(f"git {args[0]} failed: {proc.stderr.strip() or proc.stdout.strip()}")
-        return proc.stdout
 
     def is_dirty(self) -> bool:
         return bool(self.git("status", "--porcelain").strip())
@@ -105,7 +173,87 @@ class ContextRepo:
         if not self.git("diff", "--cached", "--name-only").strip():
             return None
         self.git("commit", "-q", "-m", message)
-        return self.git("rev-parse", "--short", "HEAD").strip()
+        commit = self.git("rev-parse", "--short", "HEAD").strip()
+        self.push()
+        return commit
+
+    # ----------------------------------------------------------------- sync
+    # Optional: CONTEXT_GIT_REMOTE. Pull before changing the repo, push after each commit.
+    # Sync never blocks filing: failures are logged and shown in /status, and the next
+    # successful push catches up.
+
+    def _remote_ref(self) -> str:
+        return f"refs/remotes/origin/{self.branch}"
+
+    def _ensure_remote(self) -> None:
+        urls = self.git("remote", check=False).split()
+        if "origin" in urls:
+            self.git("remote", "set-url", "origin", self.remote)
+        else:
+            self.git("remote", "add", "origin", self.remote)
+
+    def _sync_failed(self, what: str, exc: Exception) -> None:
+        SYNC_STATE["error"] = f"{what}: {exc}"[:300]
+        log.warning("notes sync: %s failed: %s", what, exc)
+
+    def prepare(self) -> None:
+        """Before the service changes the repo: commit outside edits, then pull."""
+        if self.is_dirty():
+            self.commit("manual: changes made outside reel-digest")
+        self.pull()
+
+    def pull(self) -> None:
+        """Bring in changes made elsewhere. Needs a clean tree; never loses local commits."""
+        if not self.remote:
+            return
+        if self.is_dirty():
+            return  # callers commit manual edits first; questions just skip the pull
+        try:
+            self._ensure_remote()
+            self.git(
+                "fetch",
+                "-q",
+                "origin",
+                f"+refs/heads/{self.branch}:{self._remote_ref()}",
+                network=True,
+            )
+        except RepoError as exc:
+            if "couldn't find remote ref" in str(exc):
+                return  # empty remote: the first push creates the branch
+            self._sync_failed("fetch", exc)
+            return
+        remote = self._remote_ref()
+        if self._is_ancestor(remote, "HEAD"):
+            return  # nothing new there; anything local goes out with the next push
+        if self._is_ancestor("HEAD", remote):
+            self.git("merge", "-q", "--ff-only", remote)
+            log.info("notes sync: fast-forwarded to %s", remote)
+            return
+        try:
+            self.git("rebase", "-q", remote)
+            log.info("notes sync: rebased local commits onto %s", remote)
+        except RepoError as exc:
+            self.git("rebase", "--abort", check=False)
+            self._sync_failed("rebase onto remote changes (local copy kept)", exc)
+
+    def _is_ancestor(self, a: str, b: str) -> bool:
+        try:
+            proc = self._run_git(("merge-base", "--is-ancestor", a, b), network=False)
+        except subprocess.TimeoutExpired:
+            return False
+        return proc.returncode == 0
+
+    def push(self) -> None:
+        if not self.remote:
+            return
+        try:
+            self._ensure_remote()
+            self.git("push", "-q", "origin", f"HEAD:refs/heads/{self.branch}", network=True)
+        except RepoError as exc:
+            self._sync_failed("push", exc)
+            return
+        SYNC_STATE["ok_at"] = time.time()
+        SYNC_STATE["error"] = None
 
     def discard_changes(self) -> None:
         """Throw away uncommitted changes (a failed agent run)."""
@@ -194,8 +342,7 @@ class ContextRepo:
     # ------------------------------------------------------------------ undo
     def undo_last(self) -> str:
         """Revert the latest bot filing or move not yet undone. Returns its subject."""
-        if self.is_dirty():
-            self.commit("manual: changes made outside reel-digest")
+        self.prepare()
         records = self.git("log", "--format=%H%x1f%s%x1f%b%x1e").split("\x1e")
         commits: list[tuple[str, str]] = []
         reverted: set[str] = set()
@@ -214,6 +361,7 @@ class ContextRepo:
                     raise RepoError(
                         f"Can't undo '{subject}' cleanly: later changes touch the same files."
                     )
+                self.push()
                 return subject
         raise RepoError("Nothing to undo.")
 

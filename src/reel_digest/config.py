@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +51,12 @@ def load_dotenv(path: Path, environ: dict[str, str]) -> None:
             environ[key] = value
 
 
+def _url_credentials(url: str) -> str:
+    """The user:token part of an https://user:token@host/... remote, which must be redacted."""
+    m = re.match(r"^[a-z][a-z0-9+.-]*://([^/@]+)@", url, re.I)
+    return m.group(1) if m else ""
+
+
 def _xdg(var: str, fallback: str) -> Path:
     base = os.environ.get(var) or str(Path.home() / fallback)
     return Path(base) / "reel-digest"
@@ -90,6 +97,9 @@ class Config:
     context_git_email: str = "reel-digest@localhost"
     # Ingest
     ytdlp_cookies_file: Path | None = None
+    context_git_remote: str = ""
+    context_git_branch: str = "main"
+    context_git_ssh_key: Path | None = None
     max_duration_s: int = 600
     max_frames: int = 12
     # Behaviour
@@ -180,6 +190,10 @@ class Config:
 
         cookies = s("YTDLP_COOKIES_FILE")
         cfg.ytdlp_cookies_file = Path(cookies).expanduser() if cookies else None
+        cfg.context_git_remote = s("CONTEXT_GIT_REMOTE")
+        cfg.context_git_branch = s("CONTEXT_GIT_BRANCH", cfg.context_git_branch)
+        ssh_key = s("CONTEXT_GIT_SSH_KEY")
+        cfg.context_git_ssh_key = Path(ssh_key).expanduser() if ssh_key else None
         cfg.max_duration_s = i("MAX_DURATION_S", 600, minimum=1)
         cfg.max_frames = i("MAX_FRAMES", 12, minimum=1)
 
@@ -221,6 +235,11 @@ class Config:
             if self.ytdlp_cookies_file and not self.ytdlp_cookies_file.is_file():
                 problems.append(f"YTDLP_COOKIES_FILE does not exist: {self.ytdlp_cookies_file}")
 
+        if self.context_git_ssh_key and not self.context_git_remote:
+            problems.append("CONTEXT_GIT_SSH_KEY is set but CONTEXT_GIT_REMOTE is empty.")
+        if self.context_git_ssh_key and not self.context_git_ssh_key.is_file():
+            problems.append(f"CONTEXT_GIT_SSH_KEY does not exist: {self.context_git_ssh_key}")
+
         if "claude" in features:
             if self.claude_oauth_token and self.anthropic_api_key:
                 problems.append(
@@ -254,6 +273,7 @@ class Config:
                 self.anthropic_api_key,
                 self.telegram_bot_token,
                 self.transcribe_api_key,
+                _url_credentials(self.context_git_remote),
             )
             if v
         ]
@@ -286,6 +306,8 @@ class Config:
             "JOBS_DIR": str(self.jobs_dir),
             "STATE_DIR": str(self.state_dir),
             "YTDLP_COOKIES_FILE": str(self.ytdlp_cookies_file or "unset"),
+            "CONTEXT_GIT_REMOTE": self.redact(self.context_git_remote) or "unset (no sync)",
+            "CONTEXT_GIT_SSH_KEY": str(self.context_git_ssh_key or "unset"),
             "MAX_DURATION_S": str(self.max_duration_s),
             "MAX_FRAMES": str(self.max_frames),
             "TZ": self.tz,

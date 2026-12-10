@@ -358,11 +358,10 @@ def file_job(
 ) -> FilingResult:
     """File one ingested job. Raises UsageLimited (repo left clean) so the caller can pause."""
     started = time.monotonic()
-    repo = ContextRepo(config.context_dir, config.context_git_name, config.context_git_email)
+    repo = ContextRepo.from_config(config)
     repo.bootstrap()
     repo.check_categories_file()
-    if repo.is_dirty():
-        repo.commit("manual: changes made outside reel-digest")
+    repo.prepare()
 
     today = today or _today(config)
     code = job.meta["shortcode"]
@@ -466,10 +465,9 @@ def move_note(
 
     if not CATEGORY_RE.match(category):
         raise RepoError(f"category names are short kebab-case, like web-app-security: {category!r}")
-    repo = ContextRepo(config.context_dir, config.context_git_name, config.context_git_email)
+    repo = ContextRepo.from_config(config)
     repo.bootstrap()
-    if repo.is_dirty():
-        repo.commit("manual: changes made outside reel-digest")
+    repo.prepare()
     note = repo.find_note(shortcode)
     if note is None:
         raise RepoError(f"No filed note has shortcode {shortcode}.")
