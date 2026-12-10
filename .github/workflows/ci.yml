@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint shell scripts
+        run: shellcheck scripts/*.sh
+      - name: Check nftables syntax
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends nftables
+          sudo nft -c -f deploy/nftables-reel-digest.nft
+      - name: Build image
+        run: docker build -t reel-digest:ci -f Containerfile .
+      - name: Smoke test
+        run: |
+          docker run --rm --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges reel-digest:ci --help
+          docker run --rm --entrypoint sh reel-digest:ci -c \
+            'test "$(id -u)" != 0 && ! find / -xdev -name .env | grep -q .'

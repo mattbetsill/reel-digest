@@ -1,0 +1,21 @@
+# Loads deploy/nftables-reel-digest.nft at boot, without touching other firewall rules
+# (ufw, Docker, firewalld). Install as root:
+#
+#   sudo install -m 644 deploy/nftables-reel-digest.nft /etc/nftables.d/reel-digest.nft
+#   sudo install -m 644 deploy/reel-digest-firewall.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now reel-digest-firewall
+
+[Unit]
+Description=Firewall rules keeping reel-digest off the local network
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/reel-digest.nft
+ExecStop=/usr/sbin/nft delete table inet reel_digest
+
+[Install]
+WantedBy=multi-user.target

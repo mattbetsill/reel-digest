@@ -1,0 +1,49 @@
+# Example Quadlet unit for rootless Podman (Podman 4.9 or later; Ubuntu 24.04 and Debian 13 ship it).
+#
+# Install as the dedicated service user (docs/deploy.md has the full steps):
+#
+#   mkdir -p ~/.config/containers/systemd ~/reel-digest/{context,jobs,state}
+#   cp deploy/reel-digest.container ~/.config/containers/systemd/
+#   systemctl --user daemon-reload
+#   systemctl --user start reel-digest
+#
+# %h is the service user's home directory. Nothing here names a host or a person.
+
+[Unit]
+Description=reel-digest: file Instagram reels into a notes repo
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=reel-digest
+Image=localhost/reel-digest:latest
+
+# Secrets and settings: a file with mode 600, owned by the service user.
+EnvironmentFile=%h/.config/reel-digest/env
+
+# Map the service user onto the image's non-root user (10001), so files in the host
+# folders below stay owned by the service user and nothing runs as root in the container.
+UserNS=keep-id:uid=10001,gid=10001
+
+# Only these three folders are shared with the container.
+Volume=%h/reel-digest/context:/data/context:Z
+Volume=%h/reel-digest/jobs:/data/jobs:Z
+Volume=%h/reel-digest/state:/data/state:Z
+
+ReadOnly=true
+Tmpfs=/tmp:size=512m,mode=1777
+DropCapability=ALL
+NoNewPrivileges=true
+DNS=1.1.1.1
+PodmanArgs=--memory=2g --pids-limit=256 --init
+
+# stdout goes to the journal: journalctl --user -u reel-digest
+LogDriver=journald
+
+[Service]
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

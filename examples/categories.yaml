@@ -1,0 +1,21 @@
+# EXAMPLE categories file (optional). reel-digest copies it into your context repo on first run;
+# edit it or delete it there. The filing agent reads it but can never write it.
+#
+# Seed categories give the agent sensible places to file things before you have many notes.
+# `fields` adds extra frontmatter to every note in that category.
+
+categories:
+  ai-coding-tools:
+    description: AI coding agents, editors, plugins, and workflows for building software with them.
+  web-app-security:
+    description: Securing web apps and APIs, from headers to auth to common vulnerabilities.
+  homelab:
+    description: Self-hosting, home servers, containers, networking, and backups.
+  cooking:
+    description: Recipes and techniques worth trying.
+  books:
+    description: Book recommendations.
+    fields:
+      author: Book author(s).
+      why-read: One line on why this book is worth reading, for me specifically.
+      priority: high | medium | low, judged against profile.md.

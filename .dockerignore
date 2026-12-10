@@ -1,0 +1,20 @@
+# Read by both Docker and Podman. Secrets and local data must never enter an image.
+.env
+.env.*
+*cookies*
+cookies/
+data/
+context/
+jobs/
+*.db
+.git/
+.venv/
+.pytest_cache/
+.ruff_cache/
+**/__pycache__/
+dist/
+build/
+tests/
+.github/
+*.md
+!README.md

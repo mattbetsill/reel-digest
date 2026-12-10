@@ -1,0 +1,33 @@
+# Example systemd *user* unit, for hosts without Quadlet (Podman < 4.4).
+# With Quadlet, use deploy/reel-digest.container instead; it generates this for you.
+#
+#   cp deploy/reel-digest.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now reel-digest
+#   sudo loginctl enable-linger "$USER"     # keep running after logout and across reboots
+
+[Unit]
+Description=reel-digest: file Instagram reels into a notes repo
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=300
+ExecStartPre=-/usr/bin/podman rm --force --ignore reel-digest
+ExecStart=/usr/bin/podman run --rm --name reel-digest \
+    --env-file %h/.config/reel-digest/env \
+    --userns keep-id:uid=10001,gid=10001 \
+    --volume %h/reel-digest/context:/data/context:Z \
+    --volume %h/reel-digest/jobs:/data/jobs:Z \
+    --volume %h/reel-digest/state:/data/state:Z \
+    --read-only --tmpfs /tmp:size=512m,mode=1777 \
+    --cap-drop ALL --security-opt no-new-privileges \
+    --dns 1.1.1.1 --memory 2g --pids-limit 256 --init \
+    --log-driver journald \
+    localhost/reel-digest:latest
+ExecStop=/usr/bin/podman stop --time 30 reel-digest
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,52 @@
+# Simplest start, with Docker or Podman:
+#
+#   cp .env.example .env && chmod 600 .env    # then fill it in
+#   docker compose up -d --build              # or: podman compose up -d --build
+#   docker compose logs -f
+#   docker compose exec reel-digest verify-isolation.sh
+#
+# Data lives in named volumes. To keep the context repo in a host folder instead, see
+# docs/deploy.md. For an always-on Linux host, the Quadlet file in deploy/ is the
+# recommended setup.
+
+name: reel-digest
+
+services:
+  reel-digest:
+    build: .
+    image: localhost/reel-digest:latest
+    restart: on-failure
+    init: true
+    env_file: .env
+    environment:
+      # The image sets these; repeated here so a stray value in .env can't move them.
+      CONTEXT_DIR: /data/context
+      JOBS_DIR: /data/jobs
+      STATE_DIR: /data/state
+    volumes:
+      - context:/data/context
+      - jobs:/data/jobs
+      - state:/data/state
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    dns:
+      - ${CONTAINER_DNS:-1.1.1.1}
+    mem_limit: 2g
+    pids_limit: 256
+    networks: [egress]
+
+volumes:
+  context:
+  jobs:
+  state:
+
+networks:
+  egress:
+    driver: bridge
+    driver_opts:
+      # A fixed bridge name, so the firewall rules in docs/deploy.md can match it (Docker).
+      com.docker.network.bridge.name: br-reel-digest

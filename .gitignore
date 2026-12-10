@@ -1,0 +1,22 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*cookies*.txt
+cookies/
+
+# Local data (context repo, job folders, state) never belongs in the code repo
+data/
+context/
+jobs/
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/

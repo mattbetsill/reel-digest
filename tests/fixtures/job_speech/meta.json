@@ -1,0 +1,18 @@
+{
+  "id": "FAKE123abc",
+  "source": "instagram",
+  "url": "https://www.instagram.com/reel/FAKE123abc/",
+  "shortcode": "FAKE123abc",
+  "creator": "@example_creator",
+  "date": "2026-12-01",
+  "duration": 42.0,
+  "caption": "3 headers every web app should send #security",
+  "title": "Video by example_creator",
+  "transcript": "groq",
+  "frames": [
+    "0000.0s.jpg",
+    "0012.4s.jpg",
+    "0031.0s.jpg"
+  ],
+  "ingested_at": "2026-12-08T10:00:00+00:00"
+}
