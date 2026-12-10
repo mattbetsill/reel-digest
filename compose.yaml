@@ -15,7 +15,8 @@ services:
   reel-digest:
     build: .
     image: localhost/reel-digest:latest
-    restart: on-failure
+    # Comes back after crashes and when Docker starts at boot; `docker compose stop` stops it.
+    restart: unless-stopped
     init: true
     env_file: .env
     environment:

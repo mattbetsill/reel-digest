@@ -184,10 +184,15 @@ your notes on the host, copy them out:
 docker compose cp reel-digest:/data/context ./my-notes
 ```
 
-You can also keep the context repo in a host folder. Replace `context:/data/context` with
-`./data/context:/data/context` in `compose.yaml`. Then, on Linux with Docker, add
-`user: "${UID}:${GID}"` under the service and `export UID GID` before starting, so the
-files are owned by you.
+**Keeping data in host folders (Linux with Docker).**
+`deploy/compose.override.example.yaml` swaps the volumes for `./data/...` folders, and
+runs the container as your user ID so that the notes belong to you. The comments at the
+top of that file have the steps. Compose picks it up automatically once it's copied to
+`compose.override.yaml`.
+
+**Running on an always-on Docker host.** The container uses `restart: unless-stopped`, so
+it comes back after a crash and whenever Docker starts at boot (`systemctl is-enabled
+docker` should say `enabled`). `docker compose stop` stops it until you start it again.
 
 ### Firewall with Docker
 

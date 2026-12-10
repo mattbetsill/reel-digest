@@ -1,0 +1,18 @@
+# Keep reel-digest's data in host folders you own, instead of Docker named volumes.
+# Linux with Docker; Docker Compose merges this file automatically when it sits next to
+# compose.yaml as compose.override.yaml (which git ignores):
+#
+#   cp deploy/compose.override.example.yaml compose.override.yaml
+#   mkdir -p data/context data/jobs data/state
+#   id -u; id -g        # put these in "user:" below if they aren't 1000
+#
+# The container then runs as your user ID, so the notes in data/context are yours to
+# read, edit and back up. It is still not root and still has no capabilities.
+
+services:
+  reel-digest:
+    user: "1000:1000"
+    volumes: !override
+      - ./data/context:/data/context
+      - ./data/jobs:/data/jobs
+      - ./data/state:/data/state
