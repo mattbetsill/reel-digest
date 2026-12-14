@@ -21,9 +21,22 @@ people's files, and other services on the local network.
 | Write and edit inside the context repo | Writing outside it, into `.git/`, or to `profile.md` and `categories.yaml` |
 | Web search | Shell, web fetch, sub-agents, notebooks, skills, MCP servers |
 
+The filing agent may add a reel to an idea page's Related reels section and nothing else
+there. reel-digest compares every idea page before and after filing, and restores any
+page changed outside that section, any new idea page, and the ideas index.
+
 ### Question agent
 
 It can read the context repo and nothing else. It has no write tools and no web access.
+
+### Idea agent
+
+It can read the context repo, and write only idea pages (`ideas/<slug>.md`). It can't
+write the ideas index, `_unsorted.md`, or anything outside `ideas/`. It has no web search,
+because your ideas are private and a search would send their text out. The service, not
+the agent, writes the Log section with your exact words, so the agent can't lose or
+rewrite them. Idea messages are your own words, so the agent treats them as instructions
+about the idea; reel notes it reads are still strangers' text, treated as data.
 
 ### How this is enforced
 

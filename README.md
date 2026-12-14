@@ -7,6 +7,12 @@ into a category of a git-backed "context repo", and the category summaries keep 
 action list. Message the bot a question ("what was that reel last week about a coding
 tool?") and it answers from your notes.
 
+It also keeps your own project ideas. Send `/idea` with a thought, or talk an idea through
+in several messages and voice notes, and it keeps one page per idea: pitch, features,
+decisions, open questions, and every word you said. Reels that would help an idea are
+linked to it, both when you file a reel and when the idea changes. See
+[docs/ideas.md](docs/ideas.md).
+
 > **Status:** early development. The full README, docs and release come in a later phase.
 
 ## What you need
@@ -67,13 +73,19 @@ To find out why each layer exists, see [docs/security.md](docs/security.md).
 | | |
 |---|---|
 | reel link or video file | File it. Text sent with it or within 60 s is a hint. |
-| any other text | A question about your notes. Follow-ups work for 30 minutes. |
+| any other text | A question about your notes and ideas. Follow-ups work for 30 minutes. |
+| `/idea <text>` | Add to the idea it's about, or start a new one. `/idea name: text` picks the idea |
+| `/idea` | Idea mode: text and voice notes until you go quiet (2 min) are saved as one |
+| voice note | Buttons: save it as an idea, or ask it as a question |
+| `/ideas [name]` | All ideas, or one in detail |
+| `/idea status <name> <status>` | raw, exploring, building, shelved or done |
 | `/recent [n]` | Last filed reels |
 | `/categories` | Categories with counts |
 | `/summary <category>` | That category's action list |
 | `/move <shortcode> <category>` | Recategorise a note |
-| `/undo` | Revert the last filing or move |
+| `/undo` | Revert the last filing, move or idea change |
 | `/status` | Queue, usage, and the last error |
+| `/help [reels\|ideas\|notes]` | What the bot can do |
 | `/whoami` | Your numeric Telegram user ID |
 
 ## Without a container (development)

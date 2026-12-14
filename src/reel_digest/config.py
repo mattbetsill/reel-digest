@@ -104,6 +104,7 @@ class Config:
     max_frames: int = 12
     # Behaviour
     hint_window_s: int = 60
+    idea_window_s: int = 120
     reply_max_actions: int = 3
     daily_reel_cap: int = 40
     tz: str = "UTC"
@@ -198,6 +199,7 @@ class Config:
         cfg.max_frames = i("MAX_FRAMES", 12, minimum=1)
 
         cfg.hint_window_s = i("HINT_WINDOW_S", 60)
+        cfg.idea_window_s = i("IDEA_WINDOW_S", 120, minimum=10)
         cfg.reply_max_actions = i("REPLY_MAX_ACTIONS", 3)
         cfg.daily_reel_cap = i("DAILY_REEL_CAP", 40, minimum=1)
         cfg.tz = s("TZ", "UTC")

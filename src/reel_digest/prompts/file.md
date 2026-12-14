@@ -24,10 +24,11 @@ In the repository, read:
 - `profile.md`: the user's projects, goals, and interests. Use it to make action items concrete.
 - `categories.yaml`, if present: seed categories and any extra frontmatter fields per category.
 - `index.md`: existing categories.
+- `ideas/_index.md`, if present: the user's project ideas, one line each. `ideas/` is not a category: never file a reel there, and never count it in `index.md`.
 
 # What to do
 
-1. Read meta.json, transcript.md, hint.txt, every frame, profile.md, categories.yaml (if present), and index.md.
+1. Read meta.json, transcript.md, hint.txt, every frame, profile.md, categories.yaml (if present), index.md, and ideas/_index.md (if present).
 
 2. Choose the category.
    - Hint given: the hint wins. Use the category it names or implies, creating it if needed.
@@ -68,9 +69,14 @@ One or two sentences: what the reel is about and why it matters.
 ## Actions
 - [ ] Concrete next step, tied to a project in profile.md where possible.
 
+## Fits your ideas
+- [[ideas/<slug>]] Why this reel helps that idea, in one line.
+
 ## Transcript
 The transcript, trimmed of filler. Keep timestamps. If there was none, say why.
 ```
+
+   Leave out the "Fits your ideas" section when no idea fits (see step 9).
 
    If categories.yaml defines extra fields for the category, add them to the frontmatter after `status`. Without that file, keep each category's notes consistent with the notes already there.
 
@@ -96,6 +102,12 @@ A short synthesis of the recurring ideas across all notes in this category.
 8. Update `log.md`: add one line directly under the header paragraph (newest first):
    `- <filed-date> | <category> | <title> | <creator> | <note path>`
 
+9. Link the reel to the user's project ideas. The job message lists them; skip this step only if it lists none. Do not skip it otherwise: this is how the user finds out a reel helps something they want to build.
+   - Check every idea in `ideas/_index.md`, opening a page when its one line isn't enough. A reel may fit several ideas, or none.
+   - Link only when the reel gives that idea something concrete: a tool, library, technique, pattern, warning or example the project could use. A shared broad topic is not enough.
+   - For each idea it fits: list it in the note's "Fits your ideas" section, and add one line to the `## Related reels` section of `ideas/<slug>.md`: `- [[<note-file-name-without-.md>]] (<category>) why it helps this idea`. If the reel is already listed there, update that line instead of adding another. Add the section just above `## Log` if the page has none.
+   - Change nothing else in idea pages: not the pitch, features, decisions, questions, log, or frontmatter. The service undoes any other change.
+
 # Updating an existing note
 
 If the job message says the reel is already filed, update that note instead of creating a new one. Apply the new hint (set the `hint` field) and re-check the category.
@@ -114,3 +126,4 @@ When you are done, return the structured result:
 - `actions`: the note's top actions, at most 3, one short line each, most valuable first.
 - `new_category`: whether you created the category.
 - `updated_existing`: whether you updated an already-filed note.
+- `ideas`: the slugs of the ideas you linked this reel to, or an empty list.

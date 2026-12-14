@@ -25,8 +25,8 @@ log = logging.getLogger(__name__)
 
 # Files the user owns. The agent may read them but never write them.
 PROTECTED_FILES = ("profile.md", "categories.yaml")
-# Commits /undo may revert: filings, updates and moves made by the service.
-BOT_COMMIT_PREFIXES = ("reel:", "move:")
+# Commits /undo may revert: filings, updates, moves and idea changes made by the service.
+BOT_COMMIT_PREFIXES = ("reel:", "move:", "idea:")
 NETWORK_TIMEOUT_S = 60
 
 # Outcome of the latest sync with CONTEXT_GIT_REMOTE, for /status. One process, one repo.

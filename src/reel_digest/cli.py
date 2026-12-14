@@ -75,6 +75,8 @@ def _cmd_file(args: argparse.Namespace, config: Config) -> int:
     )
     for action in result.actions[: config.reply_max_actions]:
         print(f"- {action}")
+    if result.ideas:
+        print(f"Fits your ideas: {', '.join(result.ideas)}")
     if result.refusals:
         print(f"\n{len(result.refusals)} tool call(s) refused:")
         for refusal in result.refusals:
@@ -105,6 +107,31 @@ def _cmd_ask(args: argparse.Namespace, config: Config) -> int:
     except UsageLimited as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 3
+    return 0
+
+
+def _cmd_idea(args: argparse.Namespace, config: Config) -> int:
+    from .file import UsageLimited
+    from .idea_agent import NEW, IdeaQuestion, save_idea
+    from .ideas import Part
+
+    config.validate("claude")
+    target = NEW if args.new else args.to
+    try:
+        result = save_idea([Part("text", " ".join(args.text))], target, config)
+    except IdeaQuestion as q:
+        print(f"{q} Re-run with --to {' | --to '.join(q.candidates)} or --new.")
+        return 4
+    except UsageLimited as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 3
+    if result.unsorted_reason:
+        print(f"couldn't file it ({result.unsorted_reason}); kept in {result.path}")
+        return 1
+    print(f"{'new idea' if result.new_idea else 'updated'}: {result.path}")
+    print(result.summary)
+    if result.related:
+        print(f"related reels: {result.related}")
     return 0
 
 
@@ -174,6 +201,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("ask", help="ask a question about your notes")
     p.add_argument("question", nargs="+")
     p.set_defaults(func=_cmd_ask)
+
+    p = sub.add_parser("idea", help="add to a project idea (or start one) in your notes")
+    p.add_argument("text", nargs="+")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--to", metavar="SLUG", help="the existing idea this is about")
+    which.add_argument("--new", action="store_true", help="this is a new idea")
+    p.set_defaults(func=_cmd_idea)
 
     p = sub.add_parser("init", help="create the context repo (also done on first filing)")
     p.set_defaults(func=_cmd_init)

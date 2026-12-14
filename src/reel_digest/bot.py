@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 
 from .config import Config
-from .service import HELP, Service
+from .service import COMMANDS, Service
 
 log = logging.getLogger(__name__)
 
@@ -29,9 +29,10 @@ def _chunks(text: str, size: int = TELEGRAM_MAX_TEXT) -> list[str]:
 
 
 def run_bot(config: Config) -> None:
-    from telegram import Update
+    from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
     from telegram.ext import (
         Application,
+        CallbackQueryHandler,
         CommandHandler,
         ContextTypes,
         MessageHandler,
@@ -49,7 +50,16 @@ def run_bot(config: Config) -> None:
                 app.bot.send_message(chat_id=chat_id, text=chunk), loop
             )
 
-    service = Service(config, send)
+    def send_buttons(chat_id: int, text: str, buttons: list[tuple[str, str]]) -> None:
+        """Thread-safe: a question with one button per row."""
+        markup = InlineKeyboardMarkup(
+            [[InlineKeyboardButton(label, callback_data=data)] for label, data in buttons]
+        )
+        asyncio.run_coroutine_threadsafe(
+            app.bot.send_message(chat_id=chat_id, text=text, reply_markup=markup), state["loop"]
+        )
+
+    service = Service(config, send, send_buttons=send_buttons)
 
     def allowed(update: Update) -> bool:
         user = update.effective_user
@@ -98,12 +108,48 @@ def run_bot(config: Config) -> None:
         await tg_file.download_to_drive(dest)
         service.on_video(update.effective_chat.id, dest, msg.caption or "")
 
+    async def on_idea(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        # The raw text, not context.args, so line breaks in a long idea survive.
+        if not allowed(update) or not update.effective_message:
+            return
+        text = update.effective_message.text or ""
+        rest = text.split(maxsplit=1)[1] if len(text.split(maxsplit=1)) > 1 else ""
+        await reply(update, service.cmd_idea(update.effective_chat.id, rest))
+
+    async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not allowed(update) or not update.effective_message:
+            return
+        msg = update.effective_message
+        media = msg.voice or msg.audio
+        if media is None:
+            return
+        if (media.file_size or 0) > TELEGRAM_MAX_DOWNLOAD:
+            await reply(update, "That voice note is over Telegram's 20 MB bot download limit.")
+            return
+        incoming = config.jobs_dir / "incoming"
+        incoming.mkdir(parents=True, exist_ok=True)
+        dest = incoming / f"voice-{media.file_unique_id}.ogg"
+        tg_file = await context.bot.get_file(media.file_id)
+        await tg_file.download_to_drive(dest)
+        service.on_voice(update.effective_chat.id, dest)
+
+    async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        if query is None:
+            return
+        await query.answer()
+        if not allowed(update) or update.effective_chat is None:
+            return
+        text = service.on_choice(update.effective_chat.id, query.data or "")
+        await query.edit_message_text(text)
+
     async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
         log.error("telegram handler error: %s", config.redact(repr(context.error)))
 
     async def post_init(application: Application) -> None:
         state["loop"] = asyncio.get_running_loop()
         service.start()
+        await application.bot.set_my_commands([BotCommand(c, d) for c, d in COMMANDS])
         me = await application.bot.get_me()
         log.info("bot @%s running; %d allowed user(s)", me.username, len(config.allowed_user_ids))
 
@@ -113,7 +159,11 @@ def run_bot(config: Config) -> None:
     app.post_init = post_init
     app.post_shutdown = post_shutdown
     app.add_handler(CommandHandler("whoami", whoami))
-    app.add_handler(CommandHandler(["start", "help"], command(lambda chat, args: HELP)))
+    app.add_handler(
+        CommandHandler(["start", "help"], command(lambda c, args: service.cmd_help(args)))
+    )
+    app.add_handler(CommandHandler("idea", on_idea))
+    app.add_handler(CommandHandler("ideas", command(lambda chat, args: service.cmd_ideas(args))))
     app.add_handler(CommandHandler("recent", command(lambda chat, args: service.cmd_recent(args))))
     app.add_handler(
         CommandHandler("categories", command(lambda chat, args: service.cmd_categories()))
@@ -125,12 +175,14 @@ def run_bot(config: Config) -> None:
     app.add_handler(CommandHandler("undo", command(lambda chat, args: service.cmd_undo(chat))))
     app.add_handler(CommandHandler("status", command(lambda chat, args: service.cmd_status())))
     app.add_handler(MessageHandler(filters.VIDEO | filters.Document.VIDEO, on_video))
+    app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, on_voice))
+    app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     app.add_error_handler(on_error)
 
     # Long polling: no inbound ports. Telegram keeps undelivered updates for 24 hours, and
     # they are processed in order on start-up.
-    app.run_polling(allowed_updates=["message"], drop_pending_updates=False)
+    app.run_polling(allowed_updates=["message", "callback_query"], drop_pending_updates=False)
 
 
 def run_setup_bot(config: Config) -> None:

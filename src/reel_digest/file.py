@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import ideas
 from .config import Config
 from .ingest import Job
 from .repo import ContextRepo, resolve_in
@@ -46,6 +47,7 @@ RESULT_SCHEMA: dict[str, Any] = {
         "actions": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
         "new_category": {"type": "boolean"},
         "updated_existing": {"type": "boolean"},
+        "ideas": {"type": "array", "items": {"type": "string"}},
     },
     "required": [
         "category",
@@ -55,6 +57,7 @@ RESULT_SCHEMA: dict[str, Any] = {
         "actions",
         "new_category",
         "updated_existing",
+        "ideas",
     ],
     "additionalProperties": False,
 }
@@ -83,12 +86,15 @@ class FilingResult:
     new_category: bool = False
     updated_existing: bool = False
     duplicate: bool = False
+    ideas: list[str] = field(default_factory=list)  # idea slugs this reel was linked to
     inbox_reason: str | None = None
     commit: str | None = None
     refusals: list[str] = field(default_factory=list)
 
 
-AgentRunner = Callable[[str, str, Config, ContextRepo, Path | None, list[str]], Awaitable[dict]]
+# run(prompt, system_prompt, config, repo, job_dir, refusals, **options) -> structured result.
+# Options (tools, schema, refuse) let other agents reuse the runner; see ideas.py.
+AgentRunner = Callable[..., Awaitable[dict]]
 
 
 def load_prompt(name: str) -> str:
@@ -176,7 +182,12 @@ async def run_agent(
     repo: ContextRepo,
     job_dir: Path | None,
     refusals: list[str],
+    *,
+    tools: list[str] | None = None,
+    schema: dict[str, Any] | None = None,
+    refuse: Callable[[str, dict[str, Any]], str | None] | None = None,
 ) -> dict:
+    """Run one agent over the repo. Defaults are the filing agent's tools, result and guard."""
     from claude_agent_sdk import (
         AssistantMessage,
         ClaudeAgentOptions,
@@ -188,9 +199,12 @@ async def run_agent(
     )
 
     (config.state_dir / "claude-config").mkdir(parents=True, exist_ok=True)
+    tools = tools if tools is not None else AGENT_TOOLS
+    readable = [job_dir] if job_dir else []
+    guard = guard_hook(refuse, refusals) if refuse else make_guard(repo, readable, refusals)
     options = ClaudeAgentOptions(
-        tools=AGENT_TOOLS,
-        allowed_tools=AGENT_TOOLS,
+        tools=tools,
+        allowed_tools=tools,
         disallowed_tools=BLOCKED_TOOLS,
         permission_mode="dontAsk",
         system_prompt=system_prompt,
@@ -203,12 +217,12 @@ async def run_agent(
         add_dirs=[str(job_dir.resolve())] if job_dir else [],
         model=config.file_model,
         max_turns=config.file_max_turns,
-        output_format={"type": "json_schema", "schema": RESULT_SCHEMA},
+        output_format={"type": "json_schema", "schema": schema or RESULT_SCHEMA},
         hooks={
             "PreToolUse": [
                 HookMatcher(
                     matcher=None,
-                    hooks=[make_guard(repo, [job_dir] if job_dir else [], refusals)],
+                    hooks=[guard],
                     on_failure="block",
                 )
             ]
@@ -282,6 +296,10 @@ def job_message(job: Job, today: str, existing: Path | None, repo: ContextRepo) 
         )
     else:
         lines.append("File this reel as a new note.")
+    known = ideas.list_ideas(repo)
+    if known:
+        lines += ["", "The user's project ideas. Check this reel against each one (step 9):"]
+        lines += [f"- {i.slug}: {i.title} - {i.pitch or '(no pitch)'}" for i in known]
     return "\n".join(lines)
 
 
@@ -384,6 +402,7 @@ def file_job(
         )
 
     refusals: list[str] = []
+    ideas_before = ideas.snapshot(repo)
     try:
         data = asyncio.run(
             asyncio.wait_for(
@@ -416,6 +435,7 @@ def file_job(
         result.refusals = refusals
         return result
 
+    linked = ideas.keep_only_related_reels(repo, ideas_before, refusals)
     if existing is not None and existing.resolve() != note:
         existing.unlink(missing_ok=True)  # the agent moved the note; it cannot delete files
     if inbox_note is not None and inbox_note.resolve() != note:
@@ -433,6 +453,7 @@ def file_job(
         actions=[str(a) for a in data.get("actions", [])][:3],
         new_category=bool(data.get("new_category")),
         updated_existing=existing is not None,
+        ideas=[s for s in (str(x) for x in data.get("ideas") or []) if s in linked],
         commit=commit,
         refusals=refusals,
     )

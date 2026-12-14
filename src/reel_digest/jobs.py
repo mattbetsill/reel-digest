@@ -1,8 +1,11 @@
-"""Job queue: SQLite state for reels, plus one worker thread that does one thing at a time.
+"""Job queue: SQLite state for reels and ideas, plus one worker thread that does one thing at a
+time.
 
-Reels are persisted, so a restart picks up where it left off. Quick operations (questions,
-/move, /undo) are kept in memory and run before the next reel, still one at a time, because
-they share the context repo and the Claude usage budget.
+Reels and ideas are persisted, so a restart picks up where it left off. A job that needs the
+user to choose something (which idea a message belongs to) waits until they answer.
+
+Quick operations (questions, /move, /undo) are kept in memory and run before the next job,
+still one at a time, because they share the context repo and the Claude usage budget.
 """
 
 from __future__ import annotations
@@ -21,14 +24,17 @@ from zoneinfo import ZoneInfo
 log = logging.getLogger(__name__)
 
 QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
+WAITING = "waiting"  # parked until the user answers a question about it
+# Jobs that count against DAILY_REEL_CAP. Ideas and voice notes are the user's own words.
+REEL_KINDS = ("link", "video")
 
 
 @dataclass
 class ReelJob:
     id: int
-    kind: str  # link | video
+    kind: str  # link | video | idea | voice
     chat_id: int
-    source: str  # URL or local video path
+    source: str  # URL, local video path, or JSON for idea and voice jobs
     shortcode: str | None
     hint: str
     status: str
@@ -94,6 +100,20 @@ class JobStore:
             ).fetchone()
         return self._row(row) if row else None
 
+    def requeue_as(self, job_id: int, kind: str, source: str) -> None:
+        """Turn a waiting job back into a queued one, possibly of another kind."""
+        with self._lock:
+            self._db.execute(
+                "UPDATE jobs SET kind = ?, source = ?, status = ?, error = NULL WHERE id = ?",
+                (kind, source, QUEUED, job_id),
+            )
+            self._db.commit()
+
+    def set_source(self, job_id: int, source: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE jobs SET source = ? WHERE id = ?", (source, job_id))
+            self._db.commit()
+
     def set_hint(self, job_id: int, hint: str) -> None:
         with self._lock:
             self._db.execute("UPDATE jobs SET hint = ? WHERE id = ?", (hint, job_id))
@@ -157,7 +177,9 @@ class JobStore:
         start, _ = self._midnight()
         with self._lock:
             row = self._db.execute(
-                "SELECT COUNT(*) FROM jobs WHERE status = ? AND finished_at >= ?", (DONE, start)
+                "SELECT COUNT(*) FROM jobs WHERE status = ? AND finished_at >= ?"
+                f" AND kind IN ({', '.join('?' for _ in REEL_KINDS)})",
+                (DONE, start, *REEL_KINDS),
             ).fetchone()
         return int(row[0])
 
@@ -173,6 +195,10 @@ class Paused(Exception):
         self.until = until
 
 
+class AwaitingChoice(Exception):
+    """Raised by a task that has asked the user a question; the job waits for the answer."""
+
+
 @dataclass
 class Op:
     chat_id: int
@@ -183,7 +209,8 @@ class Op:
 class Worker(threading.Thread):
     """Runs queued operations and reels one at a time, in its own thread.
 
-    `process_reel` files one reel and returns the reply text; it may raise `Paused`.
+    `process_reel` handles one queued job (a reel or an idea) and returns the reply text and
+    the note it wrote; it may raise `Paused`, or `AwaitingChoice` after asking the user something.
     `send` delivers a message to a chat and must be thread-safe.
     """
 
@@ -273,7 +300,7 @@ class Worker(threading.Thread):
         self.send(op.chat_id, reply)
 
     def _run_reel(self, job: ReelJob) -> None:
-        if self.store.filed_today() >= self.daily_cap:
+        if job.kind in REEL_KINDS and self.store.filed_today() >= self.daily_cap:
             midnight = self.store.next_midnight()
             self.store.mark(job.id, QUEUED, not_before=midnight)
             if self._cap_notified_for != midnight:
@@ -285,23 +312,28 @@ class Worker(threading.Thread):
                 )
             return
         self.store.mark(job.id, RUNNING)
-        self.busy_with = job.shortcode or job.source
+        self.busy_with = job.shortcode or ("an idea" if job.kind == "idea" else job.source)
         try:
             reply, note_path = self.process_reel(job)
         except Paused as exc:
             self.store.mark(job.id, QUEUED)
             self._pause(exc, job.chat_id)
             return
+        except AwaitingChoice:
+            self.store.mark(job.id, WAITING)
+            return
         except Exception as exc:
             log.exception("job %s failed", job.id)
-            self.last_error = f"{job.shortcode or job.source}: {type(exc).__name__}: {exc}"[:300]
+            what = "saving the idea" if job.kind == "idea" else "filing"
+            self.last_error = f"{job.shortcode or job.kind}: {type(exc).__name__}: {exc}"[:300]
             self.store.mark(job.id, FAILED, error=str(exc)[:500])
-            self.send(job.chat_id, f"Sorry, filing failed: {exc}")
+            self.send(job.chat_id, f"Sorry, {what} failed: {exc}")
             return
         finally:
             self.busy_with = None
         self.store.mark(job.id, DONE if note_path else FAILED, note_path=note_path, error=None)
-        self.send(job.chat_id, reply)
+        if reply:
+            self.send(job.chat_id, reply)
 
     def _pause(self, exc: Paused, chat_id: int) -> None:
         first = self.clock() >= self.paused_until
