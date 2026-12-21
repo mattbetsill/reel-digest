@@ -245,14 +245,11 @@ class Config:
         if "claude" in features:
             if self.claude_oauth_token and self.anthropic_api_key:
                 problems.append(
-                    "Both CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY are set. Set only one, "
-                    "so you know which account is billed: the OAuth token uses your Claude plan, "
-                    "the API key bills your API account per use."
+                    "Both CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY are set. Set only "
+                    "ANTHROPIC_API_KEY."
                 )
             elif not (self.claude_oauth_token or self.anthropic_api_key):
-                problems.append(
-                    "Set CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY."
-                )
+                problems.append("Set ANTHROPIC_API_KEY (create one in the Claude Console).")
 
         if "telegram" in features or "telegram-setup" in features:
             if not self.telegram_bot_token:

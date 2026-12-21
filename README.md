@@ -19,13 +19,10 @@ linked to it, both when you file a reel and when the idea changes. See
 
 - A machine that can run containers: Linux for always-on use, or macOS/Windows to try it out.
 - A Telegram bot token: message [@BotFather](https://t.me/BotFather) and send `/newbot`.
-- A Claude credential. Either:
-  - `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`. It uses your Claude plan, and
-    usage counts against that plan's limits. Check Anthropic's current terms for using a
-    subscription with the Agent SDK.
-  - `ANTHROPIC_API_KEY`, billed per use to your API account.
-
-  Set only one; reel-digest refuses to start with both.
+- An Anthropic API key (`ANTHROPIC_API_KEY`), created in the
+  [Claude Console](https://console.anthropic.com). It is billed per use to your API
+  account: each filed reel and each question is one agent run. Set a monthly spend limit
+  in the Console, and use `DAILY_REEL_CAP` to cap how many reels are filed per day.
 - A transcription key. The default is the [Groq](https://console.groq.com) free tier.
   `TRANSCRIBE_PROVIDER=local` runs Whisper on your machine instead.
 

@@ -62,7 +62,7 @@ nano ~/.config/reel-digest/env
 
 Fill in at least these, all described in the file:
 
-- `CLAUDE_CODE_OAUTH_TOKEN`
+- `ANTHROPIC_API_KEY`
 - `TELEGRAM_BOT_TOKEN`
 - `ALLOWED_TELEGRAM_USER_IDS`
 - `TRANSCRIBE_API_KEY`

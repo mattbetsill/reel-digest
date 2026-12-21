@@ -87,7 +87,7 @@ gateway and API hosts itself, and prints PASS or FAIL for each check.
 ## Secrets
 
 - **What they are:** the Telegram bot token, the transcription API key, the Claude
-  credential (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`), and an optional cookies
+  API key (`ANTHROPIC_API_KEY`), and an optional cookies
   file.
 - **Where they live:** in an env file with mode 600, or in container secrets. They are
   never in the image (`.dockerignore` excludes `.env`) or in git (`.gitignore`).

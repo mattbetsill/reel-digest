@@ -22,7 +22,7 @@ def test_both_claude_credentials_refused():
 
 
 def test_no_claude_credentials_refused():
-    with pytest.raises(ConfigError, match="claude setup-token"):
+    with pytest.raises(ConfigError, match="Set ANTHROPIC_API_KEY"):
         Config.from_env({}).validate("claude")
 
 
