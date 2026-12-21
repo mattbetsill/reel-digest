@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't paste secrets, your `.env`, your Telegram user ID, or the contents of
+        your notes. For a security problem, use **Security > Report a vulnerability** instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant lines from `docker compose logs` or `journalctl --user -u reel-digest`. reel-digest redacts its secrets, but check before posting.
+      render: text
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: How you run it
+      options:
+        - Docker Compose
+        - Podman Compose
+        - Quadlet (rootless Podman)
+        - Without a container (uv)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`
+  - type: input
+    id: os
+    attributes:
+      label: Host OS
+      description: For example Ubuntu 24.04, Debian 13, macOS 15

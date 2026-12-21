@@ -288,8 +288,7 @@ class Config:
         def flag(v: str) -> str:
             return "set" if v else "unset"
 
-        return {
-            "CLAUDE_CODE_OAUTH_TOKEN": flag(self.claude_oauth_token),
+        shown = {
             "ANTHROPIC_API_KEY": flag(self.anthropic_api_key),
             "FILE_MODEL": self.file_model,
             "ASK_MODEL": self.ask_model,
@@ -311,6 +310,9 @@ class Config:
             "MAX_FRAMES": str(self.max_frames),
             "TZ": self.tz,
         }
+        if self.claude_oauth_token:
+            shown = {"CLAUDE_CODE_OAUTH_TOKEN": "set", **shown}
+        return shown
 
 
 class RedactingFilter(logging.Filter):

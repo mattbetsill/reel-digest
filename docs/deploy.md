@@ -18,6 +18,10 @@ You need Podman 4.9 or later (`podman --version`), nftables, git, and sudo for t
 setup. Ubuntu 24.04, Debian 13 and Fedora 39+ all qualify. The examples use `reel-digest`
 as the service user's name; any name works.
 
+Ubuntu 22.04 and the distributions based on it ship Podman 3.4, which is too old for
+Quadlet. On those, use [Compose with Docker](#compose-docker-or-podman) and the Docker firewall rules below,
+or upgrade the host first.
+
 ### 1. Create the service user
 
 ```sh
@@ -189,6 +193,15 @@ docker compose cp reel-digest:/data/context ./my-notes
 runs the container as your user ID so that the notes belong to you. The comments at the
 top of that file have the steps. Compose picks it up automatically once it's copied to
 `compose.override.yaml`.
+
+**Updating.** Pull and rebuild; your data stays in the volumes or host folders:
+
+```sh
+git pull && docker compose up -d --build && docker compose logs --tail 20
+```
+
+When Instagram downloads start failing between releases, rebuild with the newest yt-dlp:
+`docker compose build --build-arg UPGRADE_YTDLP=1 && docker compose up -d`.
 
 **Running on an always-on Docker host.** The container uses `restart: unless-stopped`, so
 it comes back after a crash and whenever Docker starts at boot (`systemctl is-enabled

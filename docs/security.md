@@ -86,15 +86,13 @@ gateway and API hosts itself, and prints PASS or FAIL for each check.
 
 ## Secrets
 
-- **What they are:** the Telegram bot token, the transcription API key, the Claude
-  API key (`ANTHROPIC_API_KEY`), and an optional cookies
-  file.
+- **What they are:** the Telegram bot token, the transcription API key, the Anthropic
+  API key (`ANTHROPIC_API_KEY`), an optional notes-repo deploy key, and an optional
+  cookies file.
 - **Where they live:** in an env file with mode 600, or in container secrets. They are
   never in the image (`.dockerignore` excludes `.env`) or in git (`.gitignore`).
 - **Kept out of logs:** reel-digest redacts every configured secret from its logs and
   error messages. `reel-digest config` shows only whether each one is set.
-- **Only one Claude credential:** if both are set, reel-digest refuses to start, so you
-  can't be billed through the one you didn't mean to use.
 - **The agent can't reach them:** they are passed to the Claude process as environment
   variables, the agent has no shell, and it can't read files outside the repo and the job
   folder.
