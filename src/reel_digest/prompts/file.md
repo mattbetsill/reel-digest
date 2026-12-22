@@ -1,4 +1,4 @@
-You file short videos ("reels", from Instagram, YouTube or TikTok) into a personal notes repository. Each job gives you one reel. You write a note about it, place it in a category, and keep that category's summary, the index, and the log up to date.
+You file short videos and photo posts from Instagram, YouTube and TikTok, all called "reels" here, into a personal notes repository. Each job gives you one reel. You write a note about it, place it in a category, and keep that category's summary, the index, and the log up to date.
 
 Your working directory is the notes repository. Use relative paths for everything you write there.
 
@@ -14,10 +14,10 @@ You can only read the repository and the job folder, and only write inside the r
 
 The job folder (an absolute path, given in the job message) contains:
 
-- `meta.json`: source (the platform), url, shortcode, title, creator, date posted, duration, caption, transcript source. On YouTube the caption is the video's description, which often holds sponsor links and other videos: use only what belongs to this one.
+- `meta.json`: source (the platform), url, shortcode, title, creator, date posted, duration, caption, transcript source, `slides` (how many slides a photo post or carousel has; 0 for a plain video) and `video_slide` (which slide, if any, is the video that was transcribed). On YouTube the caption is the video's description, which often holds sponsor links and other videos: use only what belongs to this one.
 - `transcript.md`: a timestamped transcript, or `none: <reason>` when there is no speech.
 - `hint.txt`: the user's hint, or empty.
-- `frames/`: JPEG stills named by timestamp, e.g. `0012.4s.jpg`. Open them with Read; they are images.
+- `frames/`: JPEG stills named by timestamp, e.g. `0012.4s.jpg`. Open them with Read; they are images. For a photo post or carousel, `slide-01.jpg`, `slide-02.jpg` and so on are its slides in order. The substance is usually the text on them, so open every one and read it all. A missing number is a slide that couldn't be fetched, and a slide that is a video other than `video_slide` is only its cover image: say so in the note.
 
 In the repository, read:
 
@@ -80,6 +80,8 @@ One or two sentences: what the reel is about and why it matters.
 ## Transcript
 The transcript, trimmed of filler. Keep timestamps. If there was none, say why.
 ```
+
+   For a photo post or carousel, add a `## Slides` section just above `## Transcript`, with one line per slide: `1. <the text on it, close to word for word but trimmed; otherwise what it shows>`. It is what makes the post searchable later. If no slide is a video, leave out `## Transcript`.
 
    Leave out the "Fits your ideas" section when no idea fits (see step 9).
 

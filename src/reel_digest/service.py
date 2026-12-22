@@ -49,8 +49,9 @@ Questions: any other message is a question about your reels and ideas.
 HELP_TOPICS = {
     "reels": """Reels
 
-Send an Instagram, YouTube or TikTok video link, or the video itself. I transcribe it,
-check its claims and file a note with action items for your projects.
+Send an Instagram, YouTube or TikTok link, or a video file. Photo posts and carousels work
+too: I read every slide. I transcribe videos, check the claims and file
+a note with action items for your projects.
 
 Anything you send in the next minute is a hint for that reel, e.g. "book rec" or "for the
 homelab". Sending another reel starts a new minute for the new one. Several links in one

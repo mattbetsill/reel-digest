@@ -1,4 +1,4 @@
-"""Ingest: video link or video file -> job folder (meta.json, transcript.md, hint.txt, frames/).
+"""Ingest: link or video file -> job folder (meta.json, transcript.md, hint.txt, frames/).
 
 The job folder is what the filing agent reads. Video and audio are deleted at the end of
 ingest; nothing but frames and text is kept, and the whole folder is removed after filing.
@@ -13,12 +13,12 @@ import re
 import shutil
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import media
+from . import media, posts
 from .config import Config
 from .links import LinkError, ReelLink, find_reel_links, resolve_link
 from .transcribe import (
@@ -49,9 +49,12 @@ class TooLong(IngestError):
 
 @dataclass
 class Downloaded:
-    video: Path
+    video: Path | None  # None for a post with only photos
     info: dict[str, Any]
     subtitles: Path | None = None
+    slides: list[Path] = field(default_factory=list)  # every slide of a photo post or carousel
+    slide_count: int = 0
+    video_slide: int | None = None  # which slide `video` is
 
 
 @dataclass
@@ -95,6 +98,21 @@ def pick_subtitles(info: dict[str, Any]) -> str | None:
     return manual[0] if len(manual) == 1 and not language else None
 
 
+def _tiktok_photos(link: ReelLink, work: Path) -> Downloaded:
+    try:
+        info, slides = posts.tiktok_photo_post(link.url)
+        saved = posts.save_slides(slides, work / "slides")
+    except posts.PostError as exc:
+        raise DownloadFailed(f"Couldn't read that TikTok photo post: {exc}.") from exc
+    return Downloaded(video=None, info=info, slides=saved, slide_count=len(slides))
+
+
+def download(link: ReelLink, work: Path, config: Config) -> Downloaded:
+    if link.source == "tiktok" and "/photo/" in link.url:
+        return _tiktok_photos(link, work)
+    return ytdlp_download(link, work, config)
+
+
 def ytdlp_download(link: ReelLink, work: Path, config: Config) -> Downloaded:
     import yt_dlp
 
@@ -106,7 +124,8 @@ def ytdlp_download(link: ReelLink, work: Path, config: Config) -> Downloaded:
         "writeautomaticsub": True,
         "subtitleslangs": [],  # chosen below, once the available tracks are known
         "subtitlesformat": "vtt/srt/best",
-        "playlist_items": "1",  # carousels: first video only
+        # Photos have no video formats: get their details instead of an error.
+        "ignore_no_formats_error": link.source == "instagram",
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
@@ -118,12 +137,23 @@ def ytdlp_download(link: ReelLink, work: Path, config: Config) -> Downloaded:
 
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(link.url, download=False)
-            if info.get("_type") == "playlist":
-                entries = [e for e in (info.get("entries") or []) if e]
+            post = ydl.extract_info(link.url, download=False)
+            if post.get("_type") == "playlist":
+                entries = [e for e in (post.get("entries") or []) if e]
                 if not entries:
-                    raise DownloadFailed("that post has no video in it")
-                info = entries[0]
+                    raise DownloadFailed("That post has no photos or videos I can read.")
+            else:
+                entries = [post]
+            formats = post.get("formats") or []
+            if link.source == "tiktok" and formats and not _has_picture(formats):
+                return _tiktok_photos(link, work)  # a photo post shared under a /video/ address
+            info = next((e for e in entries if not posts.is_photo(e)), None)
+            carousel = _slides(link, post, entries, work) if link.source == "instagram" else {}
+            if info is None:
+                return Downloaded(video=None, info=post, **carousel)
+            if carousel:
+                carousel["video_slide"] = entries.index(info) + 1
+                info = {**info, "description": post.get("description") or info.get("description")}
             if info.get("live_status") in ("is_live", "is_upcoming") or info.get("is_live"):
                 raise DownloadFailed("That's a live stream. Send it again once it has ended.")
             duration = info.get("duration")
@@ -167,7 +197,27 @@ def ytdlp_download(link: ReelLink, work: Path, config: Config) -> Downloaded:
         if path and Path(path).exists() and Path(path).suffix.lower() in {".vtt", ".srt"}:
             subs = Path(path)
             break
-    return Downloaded(video=video, info=info, subtitles=subs)
+    return Downloaded(video=video, info=info, subtitles=subs, **carousel)
+
+
+def _has_picture(formats: list[dict[str, Any]]) -> bool:
+    return any(f.get("vcodec") != "none" for f in formats)
+
+
+def _slides(
+    link: ReelLink, post: dict[str, Any], entries: list[dict[str, Any]], work: Path
+) -> dict[str, Any]:
+    """The slides of an Instagram photo post or carousel; nothing for a post that's one video."""
+    if len(entries) == 1 and not posts.is_photo(entries[0]):
+        return {}
+    if "/p/" not in link.url and len(entries) == 1:
+        # A reel is always a video, so its cover alone must not be filed as if it were a photo.
+        raise DownloadFailed("Couldn't get that reel's video. Try sending the video file instead.")
+    try:
+        saved = posts.save_slides([posts.cover_urls(e) for e in entries], work / "slides")
+    except posts.PostError as exc:
+        raise DownloadFailed(f"Couldn't read that post's photos: {exc}.") from exc
+    return {"slides": saved, "slide_count": len(entries)}
 
 
 # ---------------------------------------------------------------------- helpers
@@ -210,6 +260,11 @@ def _fresh_dir(path: Path) -> Path:
     return path
 
 
+def _made(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def load_job(job_dir: Path) -> Job:
     meta = json.loads((job_dir / "meta.json").read_text(encoding="utf-8"))
     return Job(id=meta["id"], dir=job_dir, meta=meta)
@@ -228,7 +283,7 @@ def ingest(
     hint: str = "",
     *,
     transcriber: Transcriber | None = None,
-    downloader: Downloader = ytdlp_download,
+    downloader: Downloader = download,
     keep_media: bool = False,
 ) -> Job:
     """Turn a video URL or a local video path into a job folder under JOBS_DIR."""
@@ -242,13 +297,11 @@ def ingest(
     else:
         links = find_reel_links(source)
         if not links:
-            raise IngestError("That isn't an Instagram, YouTube or TikTok link, or a video file.")
+            raise IngestError("That isn't an Instagram, YouTube or TikTok post, or a video file.")
         try:
             link = resolve_link(links[0])
         except LinkError as exc:
             raise DownloadFailed(str(exc)) from exc
-        if link.source == "tiktok" and "/photo/" in link.url:
-            raise DownloadFailed("TikTok photo posts aren't supported, only videos.")
         job_id = link.shortcode
 
     job_dir = _fresh_dir(config.jobs_dir / job_id)
@@ -256,31 +309,37 @@ def ingest(
     work.mkdir()
 
     try:
-        subtitles: Path | None = None
         if link is None:
             video = work / ("video" + (local.suffix or ".mp4"))
             shutil.copyfile(local, video)
-            info: dict[str, Any] = {}
+            dl = Downloaded(video=video, info={})
         else:
             dl = downloader(link, work, config)
-            video, info, subtitles = dl.video, dl.info, dl.subtitles
+        info = dl.info
 
-        probe = media.probe(video)
-        duration = float(info.get("duration") or probe.duration_s)
-        if duration > config.max_duration_s:
-            raise TooLong(
-                f"That video is {int(duration)} s long; the limit is "
-                f"{config.max_duration_s} s (MAX_DURATION_S)."
+        frames = [
+            Path(shutil.move(slide, _made(job_dir / "frames") / slide.name)) for slide in dl.slides
+        ]
+        duration: float | None = None
+        transcript, transcript_source = None, "none: photo post"
+        if dl.video is not None:
+            probe = media.probe(dl.video)
+            duration = float(info.get("duration") or probe.duration_s)
+            if duration > config.max_duration_s:
+                raise TooLong(
+                    f"That video is {int(duration)} s long; the limit is "
+                    f"{config.max_duration_s} s (MAX_DURATION_S)."
+                )
+            if not probe.has_video:
+                raise IngestError("That file has no video stream.")
+            frames += media.extract_frames(
+                dl.video, job_dir / "frames", duration, config.max_frames
             )
-        if not probe.has_video:
-            raise IngestError("That file has no video stream.")
-
-        frames = media.extract_frames(video, job_dir / "frames", duration, config.max_frames)
+            transcript, transcript_source = _transcribe(
+                dl.video, work, probe, duration, dl.subtitles, config, transcriber
+            )
 
         caption = info.get("description") or (hint if link is None else "")
-        transcript, transcript_source = _transcribe(
-            video, work, probe, duration, subtitles, config, transcriber
-        )
         if transcript is not None:
             (job_dir / "transcript.md").write_text(format_transcript(transcript), encoding="utf-8")
         else:
@@ -293,7 +352,9 @@ def ingest(
             "shortcode": job_id,
             "creator": _creator(info, link.source if link else "video"),
             "date": _date(info.get("upload_date")),
-            "duration": round(duration, 1),
+            "duration": round(duration, 1) if duration is not None else None,
+            "slides": dl.slide_count,
+            "video_slide": dl.video_slide,
             "caption": caption or "",
             "title": info.get("title") or None,
             "transcript": transcript_source,
@@ -314,11 +375,12 @@ def ingest(
             shutil.rmtree(work, ignore_errors=True)
 
     log.info(
-        "ingest id=%s transcript=%s frames=%d duration=%.0fs took=%.1fs",
+        "ingest id=%s transcript=%s frames=%d slides=%d duration=%.0fs took=%.1fs",
         job_id,
         transcript_source,
         len(frames),
-        duration,
+        dl.slide_count,
+        duration or 0,
         time.monotonic() - started,
     )
     return Job(id=job_id, dir=job_dir, meta=meta)

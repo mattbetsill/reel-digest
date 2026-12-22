@@ -50,6 +50,7 @@ Everything lives in `src/reel_digest/`:
 | `service.py` | Platform-neutral logic: hint windows, idea mode, commands, replies. Imports nothing from Telegram, so other chat platforms can reuse it |
 | `jobs.py` | Durable SQLite queue and the single worker thread; daily cap; pauses on usage limits |
 | `ingest.py`, `media.py`, `links.py` | Download with yt-dlp, extract audio and frames with ffmpeg, parse Instagram, YouTube and TikTok links |
+| `posts.py` | Photo posts and carousels: finding and saving the slides |
 | `transcribe.py`, `usage.py` | Whisper providers (OpenAI-compatible or local) and their rate limits |
 | `file.py` | The filing agent: tool lists, the tool guard (`tool_refusal`, `guard_hook`), result schema, and `file_job` |
 | `ask.py` | The read-only question agent |

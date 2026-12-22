@@ -1,7 +1,7 @@
 # reel-digest
 
-A self-hosted agent for the short videos you save. You share an Instagram reel, a YouTube
-video or a TikTok to your Telegram bot. reel-digest downloads it, transcribes it, and has Claude write a note: what the reel says, which
+A self-hosted agent for the posts you save. You share an Instagram reel or carousel, a
+YouTube video or a TikTok to your Telegram bot. reel-digest downloads it, transcribes it, and has Claude write a note: what the reel says, which
 claims hold up, and what you could do with it, given your own projects. Each note is filed
 into a category of a git-backed "context repo", and the category summaries keep a ranked
 action list. Message the bot a question ("what was that reel last week about a coding
@@ -21,6 +21,7 @@ sync them to a private remote, or point other AI tools at them.
 1. **Ingest.** yt-dlp downloads the video (or you send the file). ffmpeg extracts the audio
    and a handful of frames. The transcript comes from the video's own captions when it has
    them; otherwise the audio is transcribed with Whisper, through Groq's free tier by default.
+   Photo posts and carousels (Instagram and TikTok) are saved as images, every slide.
 2. **File.** A Claude agent (built on the
    [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview)) reads the
    transcript, caption, frames and your `profile.md`. It picks or creates a category,
@@ -176,7 +177,7 @@ Everything is set in `.env` (or the env file Quadlet reads) and validated at sta
 | **Ingest** | | |
 | `YTDLP_COOKIES_FILE` | | Cookies for videos that need a login. Use a throwaway account |
 | `MAX_DURATION_S` | `600` | Longer videos are refused |
-| `MAX_FRAMES` | `12` | Frames given to the agent per reel |
+| `MAX_FRAMES` | `12` | Frames given to the agent per video. Carousel slides are always all read |
 | **Behaviour** | | |
 | `HINT_WINDOW_S` | `60` | How long after a reel a message counts as its hint |
 | `IDEA_WINDOW_S` | `120` | How long idea mode waits after your last message |
@@ -236,7 +237,7 @@ not a bot"). The platforms change often; one retry often works. If it keeps fail
 `docker compose build --build-arg UPGRADE_YTDLP=1 && docker compose up -d`, or pull the
 latest reel-digest, whose lock file is kept current. Videos that need a login need
 `YTDLP_COOKIES_FILE` from a throwaway account. TikTok blocks some networks altogether; send
-the video file instead. Live streams and TikTok photo posts aren't supported.
+the video file instead. Live streams aren't supported.
 
 **Startup errors about `.env` values.** Docker and Podman read env files literally: no
 quotes around values, and no comments after a value on the same line

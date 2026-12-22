@@ -14,6 +14,7 @@ from pathlib import Path
 SCENE_THRESHOLD = 0.3
 MIN_FRAME_GAP_S = 1.0
 FRAME_WIDTH = 512
+SLIDE_SIZE = 1568  # longest side; slides often carry small text, and Claude reads up to this
 # Fill sparse videos to about one frame per this many seconds (overlays often appear without a cut).
 UNIFORM_EVERY_S = 8.0
 
@@ -93,6 +94,16 @@ def extract_audio(video: Path, out: Path) -> Path:
         ]
     )
     return out
+
+
+def save_image(src: Path, dest: Path) -> Path:
+    """Any still image as a JPEG, shrunk to SLIDE_SIZE if larger."""
+    size = (
+        f"scale='min({SLIDE_SIZE},iw)':'min({SLIDE_SIZE},ih)':force_original_aspect_ratio=decrease"
+    )
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-i", str(src)]
+    _run([*cmd, "-frames:v", "1", "-vf", size, "-q:v", "3", str(dest)], timeout=60)
+    return dest
 
 
 def frame_name(t: float) -> str:

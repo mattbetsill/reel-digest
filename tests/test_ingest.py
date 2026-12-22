@@ -13,7 +13,6 @@ import pytest
 
 from reel_digest.ingest import (
     Downloaded,
-    DownloadFailed,
     IngestError,
     TooLong,
     ingest,
@@ -164,7 +163,7 @@ def test_too_long_rejected_and_cleaned_up(tmp_path, config):
 
 @needs_ffmpeg
 def test_not_a_reel(config):
-    with pytest.raises(IngestError, match="isn't an Instagram, YouTube or TikTok"):
+    with pytest.raises(IngestError, match="isn't an Instagram, YouTube or TikTok post"):
         ingest("https://example.com/video", config)
 
 
@@ -188,10 +187,51 @@ def test_youtube_link(tmp_path, config):
     assert (job.meta["creator"], job.meta["title"]) == ("@handle", "A title")
 
 
+def make_slides(folder: Path, n: int) -> list[Path]:
+    folder.mkdir()
+    out = [folder / f"slide-{k:02d}.jpg" for k in range(1, n + 1)]
+    for path in out:
+        path.write_bytes(b"jpeg")
+    return out
+
+
 @needs_ffmpeg
-def test_tiktok_photo_post_is_refused_clearly(config):
-    with pytest.raises(DownloadFailed, match="photo posts aren't supported"):
-        ingest("https://www.tiktok.com/@a/photo/7123", config)
+def test_photo_carousel_keeps_every_slide(tmp_path, config):
+    config.max_frames = 2  # a limit for video frames, not slides
+
+    def downloader(link, work, cfg):
+        info = {"channel": "creator_x", "description": "five tips", "upload_date": "20261201"}
+        slides = make_slides(work / "slides", 5)
+        return Downloaded(video=None, info=info, slides=slides, slide_count=5)
+
+    fake = FakeTranscriber()
+    job = ingest(
+        "https://www.instagram.com/p/AbCdE12345/", config, transcriber=fake, downloader=downloader
+    )
+    assert job.meta["frames"] == [f"slide-{k:02d}.jpg" for k in range(1, 6)]
+    assert (job.meta["slides"], job.meta["video_slide"], job.meta["duration"]) == (5, None, None)
+    assert job.meta["transcript"] == "none: photo post" and fake.calls == 0
+    assert (job.meta["caption"], job.meta["creator"]) == ("five tips", "@creator_x")
+
+
+@needs_ffmpeg
+def test_mixed_carousel_has_slides_and_the_videos_transcript(tmp_path, config):
+    src = make_video(tmp_path / "src.mp4")
+
+    def downloader(link, work, cfg):
+        slides = make_slides(work / "slides", 3)
+        return Downloaded(video=src, info={}, slides=slides, slide_count=3, video_slide=2)
+
+    job = ingest(
+        "https://www.instagram.com/p/AbCdE12345/",
+        config,
+        transcriber=FakeTranscriber(),
+        downloader=downloader,
+    )
+    names = job.meta["frames"]
+    assert [n for n in names if n.startswith("slide-")] == [f"slide-0{k}.jpg" for k in (1, 2, 3)]
+    assert any(n.endswith("s.jpg") for n in names), "the video's own frames are kept too"
+    assert job.meta["video_slide"] == 2 and job.meta["transcript"] == "fake"
 
 
 @pytest.mark.parametrize(
