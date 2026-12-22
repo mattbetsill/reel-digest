@@ -11,8 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from reel_digest.ingest import Downloaded, IngestError, TooLong, ingest, load_job
-from reel_digest.transcribe import Segment, Transcript, TranscriptionError
+from reel_digest.ingest import (
+    Downloaded,
+    DownloadFailed,
+    IngestError,
+    TooLong,
+    ingest,
+    load_job,
+    pick_subtitles,
+)
+from reel_digest.transcribe import Segment, Transcript, TranscriptionError, parse_subtitles
 
 from .conftest import needs_ffmpeg
 
@@ -156,5 +164,63 @@ def test_too_long_rejected_and_cleaned_up(tmp_path, config):
 
 @needs_ffmpeg
 def test_not_a_reel(config):
-    with pytest.raises(IngestError, match="isn't an Instagram reel"):
+    with pytest.raises(IngestError, match="isn't an Instagram, YouTube or TikTok"):
         ingest("https://example.com/video", config)
+
+
+@needs_ffmpeg
+def test_youtube_link(tmp_path, config):
+    src = make_video(tmp_path / "src.mp4")
+
+    def downloader(link, work, cfg):
+        video = work / "video.mp4"
+        video.write_bytes(src.read_bytes())
+        info = {"channel": "Some Channel", "uploader_id": "@handle", "title": "A title"}
+        return Downloaded(video=video, info=info)
+
+    job = ingest(
+        "https://youtu.be/abcDEF-_123",
+        config,
+        transcriber=FakeTranscriber(),
+        downloader=downloader,
+    )
+    assert job.id == "yt-abcDEF-_123" and job.meta["source"] == "youtube"
+    assert (job.meta["creator"], job.meta["title"]) == ("@handle", "A title")
+
+
+@needs_ffmpeg
+def test_tiktok_photo_post_is_refused_clearly(config):
+    with pytest.raises(DownloadFailed, match="photo posts aren't supported"):
+        ingest("https://www.tiktok.com/@a/photo/7123", config)
+
+
+@pytest.mark.parametrize(
+    ("info", "track"),
+    [
+        ({"subtitles": {"eng-US": []}}, "eng-US"),  # Instagram: one unlabelled track
+        ({"subtitles": {"eng-US": [], "spa-ES": []}}, None),  # can't tell which is original
+        ({"language": "en", "subtitles": {"de": [], "en-GB": []}}, "en-GB"),
+        (
+            {
+                "language": "es",
+                "subtitles": {"en": []},
+                "automatic_captions": {"en": [], "es-orig": [], "es": []},
+            },
+            "es-orig",
+        ),
+        ({"language": "en", "subtitles": {"live_chat": []}}, None),
+        ({}, None),
+    ],
+)
+def test_captions_are_in_the_videos_own_language(info, track):
+    assert pick_subtitles(info) == track
+
+
+def test_rolling_captions_are_not_doubled():
+    vtt = (
+        "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n \nso<00:00:00.500><c> today</c>\n\n"
+        "00:00:02.000 --> 00:00:02.010\nso today\n \n\n"
+        "00:00:02.010 --> 00:00:04.000\nso today\nwe&#39;re<00:00:03.000><c> building</c>\n\n"
+        "00:00:04.000 --> 00:00:04.010\nwe&#39;re building\n \n"
+    )
+    assert [s.text for s in parse_subtitles(vtt)] == ["so today", "we're building"]

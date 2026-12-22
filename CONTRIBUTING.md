@@ -49,12 +49,13 @@ Everything lives in `src/reel_digest/`:
 | `bot.py` | Thin Telegram adapter: allowlist, handlers, buttons, `--setup` mode |
 | `service.py` | Platform-neutral logic: hint windows, idea mode, commands, replies. Imports nothing from Telegram, so other chat platforms can reuse it |
 | `jobs.py` | Durable SQLite queue and the single worker thread; daily cap; pauses on usage limits |
-| `ingest.py`, `media.py`, `links.py` | Download with yt-dlp, extract audio and frames with ffmpeg, parse reel links |
+| `ingest.py`, `media.py`, `links.py` | Download with yt-dlp, extract audio and frames with ffmpeg, parse Instagram, YouTube and TikTok links |
 | `transcribe.py`, `usage.py` | Whisper providers (OpenAI-compatible or local) and their rate limits |
 | `file.py` | The filing agent: tool lists, the tool guard (`tool_refusal`, `guard_hook`), result schema, and `file_job` |
 | `ask.py` | The read-only question agent |
 | `ideas.py`, `idea_agent.py` | Idea pages, the verbatim log, the index, and the idea agent |
 | `repo.py` | The notes repo: bootstrap, path guards, commits, `/undo`, sync with a remote |
+| `vault.py` | The notes' layout: unique names, tags in use, the Obsidian dashboard, and the upgrade from older layouts |
 | `config.py` | Every setting, validation, and secret redaction |
 | `cli.py` | The `reel-digest` command |
 | `prompts/*.md` | The agents' only instructions |

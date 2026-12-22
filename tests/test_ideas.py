@@ -290,11 +290,11 @@ def test_filing_links_a_reel_to_several_ideas_and_nothing_else(cfg, repo, tmp_pa
     job = load_job(dest)
 
     async def agent(prompt, system, config, repo_, job_dir, refusals):
-        rel = "web-app-security/2026-12-13-scraper.md"
+        rel = "web-app-security/scraper.md"
         code = load_job(job_dir).meta["shortcode"]
         (repo_.path / "web-app-security").mkdir(exist_ok=True)
         (repo_.path / rel).write_text(f"---\ntitle: Scraper\nshortcode: {code}\n---\n")
-        line = "- [[2026-12-13-scraper]] (web-app-security) scrapes pages\n"
+        line = "- [[scraper]] (web-app-security) scrapes pages\n"
         for slug in ("recipe-app", "price-tracker"):
             p = repo_.path / "ideas" / f"{slug}.md"
             p.write_text(
@@ -329,7 +329,7 @@ def test_filing_links_a_reel_to_several_ideas_and_nothing_else(cfg, repo, tmp_pa
 
 
 def test_idea_page_collects_many_reels(cfg, repo):
-    related = "".join(f"- [[2026-12-1{n}-r{n}]] (x) reason {n}\n" for n in range(4))
+    related = "".join(f"- [[r{n}]] (x) reason {n}\n" for n in range(4))
     path = add_idea(repo, "recipe-app", "Recipe app", "Lists.", related=related)
     assert ideas.related_count(path) == 4
 

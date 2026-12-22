@@ -136,18 +136,18 @@ def _cmd_idea(args: argparse.Namespace, config: Config) -> int:
 
 
 def _already_filed(source: str, config: Config) -> str | None:
-    """Note path for a reel link that's already filed, so we skip the download entirely."""
-    from .links import find_reel_links
+    """Note path for a link that's already filed, so we skip the download entirely."""
+    from .links import LinkError, find_reel_links, resolve_link
     from .repo import ContextRepo
 
     links = find_reel_links(source)
     if not links or not (config.context_dir / ".git").exists():
         return None
-    repo = ContextRepo.from_config(config)
-    note = repo.find_note(links[0].shortcode)
-    if note is None or note.parent == repo.path / "inbox":
-        return None
-    return note.relative_to(repo.path).as_posix()
+    try:
+        link = resolve_link(links[0])
+    except LinkError:
+        return None  # ingest reports it
+    return ContextRepo.from_config(config).filed_path(link.shortcode)
 
 
 def _cmd_init(args: argparse.Namespace, config: Config) -> int:
@@ -173,7 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("ingest", help="download a reel (or read a video file) into a job folder")
-    p.add_argument("source", help="Instagram reel URL or path to a video file")
+    p.add_argument("source", help="Instagram, YouTube or TikTok URL, or path to a video file")
     p.add_argument("--hint", help="what this reel is for, e.g. 'book rec'")
     p.add_argument(
         "--keep-media",

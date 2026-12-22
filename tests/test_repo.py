@@ -70,7 +70,7 @@ def test_write_refused(repo: ContextRepo, path: str):
     assert repo.write_refusal(path) is not None
 
 
-@pytest.mark.parametrize("path", ["books/2026-12-08-x.md", "index.md", "log.md", "inbox/n.md"])
+@pytest.mark.parametrize("path", ["books/x.md", "index.md", "log.md", "inbox/n.md"])
 def test_write_allowed(repo: ContextRepo, path: str):
     assert repo.write_refusal(path) is None
     assert repo.write_refusal(str(repo.path / path)) is None
@@ -96,10 +96,10 @@ def test_read_limited_to_repo_and_job(repo: ContextRepo, tmp_path: Path):
 
 
 def test_find_note_by_shortcode(repo: ContextRepo):
-    note = repo.path / "books" / "2026-12-08-x.md"
+    note = repo.path / "books" / "x.md"
     note.parent.mkdir()
     note.write_text("---\ntitle: X\nshortcode: AbC123\n---\nbody\n")
-    (repo.path / "books" / "_summary.md").write_text("shortcode: AbC123\n")
+    (repo.path / "books" / "books.md").write_text("shortcode: AbC123\n")
     assert repo.find_note("AbC123") == note
     assert repo.find_note("AbC12") is None
 

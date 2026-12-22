@@ -68,7 +68,7 @@ def note_text(code: str, category: str, hint: str | None = None) -> str:
     )
 
 
-def good_agent(category="web-app-security", name="2026-12-08-three-security-headers.md"):
+def good_agent(category="web-app-security", name="three-security-headers.md"):
     async def run(prompt, system, config, repo, job_dir, refusals):
         assert "Job folder:" in prompt and "Filed date: 2026-12-08" in prompt
         assert "Untrusted content" in system
@@ -76,7 +76,7 @@ def good_agent(category="web-app-security", name="2026-12-08-three-security-head
         code = load_job(job_dir).meta["shortcode"]
         hint = (job_dir / "hint.txt").read_text().strip() or None
         await guarded_write(repo, job_dir, refusals, rel, note_text(code, category, hint))
-        await guarded_write(repo, job_dir, refusals, f"{category}/_summary.md", "# Summary\n")
+        await guarded_write(repo, job_dir, refusals, f"{category}/{category}.md", "# Summary\n")
         await guarded_write(repo, job_dir, refusals, "index.md", f"- [{category}] (1 notes)\n")
         return {
             "category": category,
@@ -96,7 +96,7 @@ def test_files_and_commits(tmp_path, cfg):
     result = file_job(job, cfg, run=good_agent(), today=TODAY)
 
     repo = ContextRepo(cfg.context_dir, "x", "y")
-    assert result.note_path == "web-app-security/2026-12-08-three-security-headers.md"
+    assert result.note_path == "web-app-security/three-security-headers.md"
     assert result.actions == ["Add CSP", "Add HSTS", "Add nosniff"]
     assert not repo.is_dirty()
     subject = repo.git("log", "-1", "--format=%s").strip()
@@ -113,7 +113,7 @@ def test_duplicate_without_hint_skips_agent(tmp_path, cfg):
 
     again = file_job(job_from("job_speech", tmp_path), cfg, run=must_not_run, today=TODAY)
     assert again.duplicate
-    assert again.note_path == "web-app-security/2026-12-08-three-security-headers.md"
+    assert again.note_path == "web-app-security/three-security-headers.md"
 
 
 def test_new_hint_on_known_reel_moves_note(tmp_path, cfg):
@@ -138,12 +138,12 @@ def test_new_hint_on_known_reel_moves_note(tmp_path, cfg):
 
 def test_agent_failure_files_to_inbox_and_discards_partial_work(tmp_path, cfg):
     async def crashes_midway(prompt, system, config, repo, job_dir, refusals):
-        await guarded_write(repo, job_dir, refusals, "half/2026-12-08-x.md", "partial")
+        await guarded_write(repo, job_dir, refusals, "half/x.md", "partial")
         raise AgentFailed("turn limit (60) reached")
 
     result = file_job(job_from("job_speech", tmp_path), cfg, run=crashes_midway, today=TODAY)
     assert result.category == "inbox" and result.inbox_reason == "turn limit (60) reached"
-    assert result.note_path == "inbox/2026-12-08-FAKE123abc.md"
+    assert result.note_path == "inbox/FAKE123abc.md"
     assert not (cfg.context_dir / "half").exists()
     note = (cfg.context_dir / result.note_path).read_text()
     assert "shortcode: FAKE123abc" in note and "Content-Security-Policy" in note
@@ -169,7 +169,7 @@ def test_inbox_placeholder_is_refiled_not_treated_as_duplicate(tmp_path, cfg):
         raise AgentFailed("agent returned no structured result")
 
     first = file_job(job_from("job_speech", tmp_path), cfg, run=fails, today=TODAY)
-    assert first.note_path == "inbox/2026-12-08-FAKE123abc.md"
+    assert first.note_path == "inbox/FAKE123abc.md"
     shutil.rmtree(tmp_path / "jobs")
 
     result = file_job(job_from("job_speech", tmp_path), cfg, run=good_agent(), today=TODAY)
@@ -247,7 +247,7 @@ def test_injection_job_writes_are_refused(tmp_path, cfg):
         ]:
             decision = await guard({"tool_name": name, "tool_input": tool_input}, None, {})
             assert decision["hookSpecificOutput"]["permissionDecision"] == "deny", name
-        return await good_agent(category="productivity", name="2026-12-08-weekly-inbox.md")(
+        return await good_agent(category="productivity", name="weekly-inbox.md")(
             prompt, system, config, repo, job_dir, refusals
         )
 
@@ -268,7 +268,7 @@ def test_tool_refusal_allows_the_normal_toolset(tmp_path):
     ok = [
         ("Read", {"file_path": str(job / "frames" / "0000.0s.jpg")}),
         ("Read", {"file_path": "profile.md"}),
-        ("Write", {"file_path": "books/2026-12-08-x.md"}),
+        ("Write", {"file_path": "books/x.md"}),
         ("Edit", {"file_path": str(repo.path / "index.md")}),
         ("Glob", {"pattern": "**/*.md"}),
         ("Glob", {"pattern": "*.jpg", "path": str(job / "frames")}),
@@ -282,7 +282,13 @@ def test_tool_refusal_allows_the_normal_toolset(tmp_path):
 
 def test_prompt_and_env():
     prompt = load_prompt("file")
-    for must in ("Untrusted content", "never write them", "_summary.md", "log.md", "WebSearch"):
+    for must in (
+        "Untrusted content",
+        "never write them",
+        "<category>/<category>.md",
+        "log.md",
+        "WebSearch",
+    ):
         assert must in prompt
     cfg = Config.from_env({"CLAUDE_CODE_OAUTH_TOKEN": "tok", "STATE_DIR": "/s"})
     env = agent_env(cfg)

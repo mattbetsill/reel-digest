@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import ideas
+from . import ideas, vault
 from .config import Config
 from .ingest import Job
 from .repo import ContextRepo, resolve_in
@@ -109,7 +109,12 @@ def tool_refusal(
 ) -> str | None:
     """Why the filing agent may not make this call, or None if it may."""
     if tool_name in WRITE_TOOLS:
-        return repo.write_refusal(str(tool_input.get("file_path", "")))
+        path = str(tool_input.get("file_path", ""))
+        reason = repo.write_refusal(path)
+        if reason or tool_name != "Write":
+            return reason
+        content = str(tool_input.get("content", ""))
+        return vault.note_refusal(repo, resolve_in(repo.path, path), content)
     if tool_name == "Read":
         return repo.read_refusal(str(tool_input.get("file_path", "")), readable)
     if tool_name in ("Glob", "Grep"):
@@ -300,6 +305,10 @@ def job_message(job: Job, today: str, existing: Path | None, repo: ContextRepo) 
     if known:
         lines += ["", "The user's project ideas. Check this reel against each one (step 9):"]
         lines += [f"- {i.slug}: {i.title} - {i.pitch or '(no pitch)'}" for i in known]
+    tags = vault.tag_counts(repo)
+    if tags:
+        lines += ["", "Tags already in use, with how many notes have each. Reuse these (step 5):"]
+        lines.append(", ".join(f"{tag} ({n})" for tag, n in tags))
     return "\n".join(lines)
 
 
@@ -325,14 +334,18 @@ def file_to_inbox(job: Job, repo: ContextRepo, today: str, reason: str) -> Filin
     meta = job.meta
     code = meta["shortcode"]
     caption = (meta.get("caption") or "").strip()
-    title = (caption.splitlines()[0][:80] if caption else "") or f"Reel {code}"
-    rel = f"inbox/{today}-{code}.md"
+    first_line = caption.splitlines()[0][:80] if caption else ""
+    if meta.get("source") == "youtube":  # a real title, and descriptions often start with ads
+        first_line = meta.get("title") or first_line
+    title = first_line or f"Reel {code}"
+    rel = f"inbox/{code}.md"
     hint = (job.dir / "hint.txt").read_text(encoding="utf-8").strip()
     transcript = (job.dir / "transcript.md").read_text(encoding="utf-8").strip()
     body = f"""---
 title: {json.dumps(title, ensure_ascii=False)}
 url: {meta.get("url") or "null"}
 shortcode: {code}
+source: {meta.get("source") or "video"}
 creator: {json.dumps(meta.get("creator")) if meta.get("creator") else "null"}
 posted: {meta.get("date") or "null"}
 filed: {today}
@@ -345,7 +358,7 @@ status: inbox
 ---
 
 ## Idea
-Not analysed: {reason}. Re-send the reel to file it properly.
+Not analysed: {reason}. Send it again to file it properly.
 
 ## Caption
 {caption or "(none)"}
@@ -354,6 +367,7 @@ Not analysed: {reason}. Re-send the reel to file it properly.
 {transcript}
 """
     (repo.path / rel).write_text(body, encoding="utf-8")
+    _remove_log_line(repo, rel)  # a retry that failed again
     _prepend_log(repo, f"- {today} | inbox | {title} | {meta.get('creator') or '-'} | {rel}")
     commit = repo.commit(f"reel: {rel} ({code}) [inbox: {reason}]")
     return FilingResult(

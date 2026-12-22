@@ -2,7 +2,7 @@
 #
 #   podman build -t localhost/reel-digest:latest .
 #
-# To pick up a newer yt-dlp without installing uv on the host (Instagram changes often):
+# To pick up a newer yt-dlp without installing uv on the host (the platforms change often):
 #
 #   podman build --build-arg UPGRADE_YTDLP=1 -t localhost/reel-digest:latest .
 

@@ -163,7 +163,7 @@ Run these as the service user.
 | Restart | `systemctl --user restart reel-digest` |
 | Status, inside Telegram | `/status` |
 | Update reel-digest | `cd ~/reel-digest-src && git pull && podman build -t localhost/reel-digest:latest . && systemctl --user restart reel-digest` |
-| Update only yt-dlp (when Instagram downloads start failing) | `podman build --build-arg UPGRADE_YTDLP=1 -t localhost/reel-digest:latest . && systemctl --user restart reel-digest` |
+| Update only yt-dlp (when downloads start failing) | `podman build --build-arg UPGRADE_YTDLP=1 -t localhost/reel-digest:latest . && systemctl --user restart reel-digest` |
 | Back up your notes | `~/reel-digest/context` is a git repo: clone, copy, or push it anywhere |
 
 Your notes are plain Markdown in `~/reel-digest/context`. You can edit them by hand;
@@ -200,7 +200,7 @@ top of that file have the steps. Compose picks it up automatically once it's cop
 git pull && docker compose up -d --build && docker compose logs --tail 20
 ```
 
-When Instagram downloads start failing between releases, rebuild with the newest yt-dlp:
+When downloads start failing between releases, rebuild with the newest yt-dlp:
 `docker compose build --build-arg UPGRADE_YTDLP=1 && docker compose up -d`.
 
 **Running on an always-on Docker host.** The container uses `restart: unless-stopped`, so

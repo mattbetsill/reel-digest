@@ -1,7 +1,7 @@
 [project]
 name = "reel-digest"
 version = "0.1.0"
-description = "Self-hosted agent that files Instagram reels sent over Telegram into a git-backed notes repo and answers questions about them."
+description = "Self-hosted agent that files short videos (Instagram, YouTube, TikTok) sent over Telegram into a git-backed notes repo and answers questions about them."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -12,9 +12,11 @@ dependencies = [
     "pyyaml>=6.0",
     # IANA timezones for TZ on hosts/images without a system zoneinfo database
     "tzdata>=2024.1",
-    # Instagram changes often: the exact version is pinned in uv.lock.
+    # The platforms change often: the exact version is pinned in uv.lock.
     # Update with: uv lock --upgrade-package yt-dlp
-    "yt-dlp>=2025.1.1",
+    # Extras: deno runs YouTube's player code (sandboxed); curl-cffi makes requests look like
+    # a browser's, which TikTok needs.
+    "yt-dlp[default,deno,curl-cffi]>=2026.12.6",
 ]
 
 [project.optional-dependencies]

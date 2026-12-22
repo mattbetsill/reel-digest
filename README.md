@@ -1,7 +1,7 @@
 # reel-digest
 
-A self-hosted agent for Instagram reels. You share a reel to your Telegram bot. reel-digest
-downloads it, transcribes it, and has Claude write a note: what the reel says, which
+A self-hosted agent for the short videos you save. You share an Instagram reel, a YouTube
+video or a TikTok to your Telegram bot. reel-digest downloads it, transcribes it, and has Claude write a note: what the reel says, which
 claims hold up, and what you could do with it, given your own projects. Each note is filed
 into a category of a git-backed "context repo", and the category summaries keep a ranked
 action list. Message the bot a question ("what was that reel last week about a coding
@@ -18,9 +18,9 @@ sync them to a private remote, or point other AI tools at them.
 
 ## How it works
 
-1. **Ingest.** yt-dlp downloads the reel (or you send the video file). ffmpeg extracts the
-   audio and a handful of frames. The audio is transcribed with Whisper, through Groq's
-   free tier by default.
+1. **Ingest.** yt-dlp downloads the video (or you send the file). ffmpeg extracts the audio
+   and a handful of frames. The transcript comes from the video's own captions when it has
+   them; otherwise the audio is transcribed with Whisper, through Groq's free tier by default.
 2. **File.** A Claude agent (built on the
    [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview)) reads the
    transcript, caption, frames and your `profile.md`. It picks or creates a category,
@@ -69,7 +69,7 @@ docker compose logs -f                               # wait for "bot @yourbot ru
 docker compose exec reel-digest verify-isolation.sh
 ```
 
-Send your bot a reel link. Anything you send within the next minute is a hint for that
+Send your bot a link to a reel, a YouTube video (Shorts included) or a TikTok. Anything you send within the next minute is a hint for that
 reel, for example "book rec" or "for the homelab". Any other message is a question about
 your notes. Send `/help` to see everything it can do.
 
@@ -85,7 +85,7 @@ private git repo you can clone anywhere, see [docs/notes-remote.md](docs/notes-r
 
 | | |
 |---|---|
-| reel link or video file | File it. Text sent with it or within 60 s is a hint. |
+| Instagram, YouTube or TikTok link, or a video file | File it. Text sent with it or within 60 s is a hint. |
 | any other text | A question about your notes and ideas. Follow-ups work for 30 minutes. |
 | `/idea <text>` | Add to the idea it's about, or start a new one. `/idea name: text` picks the idea |
 | `/idea` | Idea mode: text and voice notes until you go quiet (2 min) are saved as one |
@@ -109,19 +109,29 @@ context/
   categories.yaml         optional seed categories and extra fields per category
   index.md                categories with descriptions and counts
   log.md                  one line per filed reel, newest first
+  reels.base              a filterable table of all notes, for Obsidian
   <category>/
-    _summary.md           what's been collected, plus a ranked action list
-    <date>-<slug>.md      one note per reel
+    <category>.md         what's been collected, plus a ranked action list
+    <slug>.md             one note per reel
   ideas/
     _index.md             your ideas with status and pitch
     <slug>.md             one page per idea
   inbox/                  reels that couldn't be analysed
 ```
 
-Each note has frontmatter (title, URL, creator, dates, tags, verdict) and sections for the
+Each note has frontmatter (title, URL, source, creator, dates, tags, verdict) and sections for the
 idea, key points, claims checked with sources, actions, links to your ideas, and the full
 transcript. You can edit notes by hand: reel-digest commits outside edits as `manual: …`
 before its next change.
+
+**Obsidian.** Open the folder (or a clone of its remote) as a vault. Notes link to each
+other, so the graph shows how categories, notes and ideas connect, and `reels.base` lists
+every note by category, source or verdict. The table is yours to change or delete.
+
+**Upgrading from v0.1.0.** On its first start, reel-digest renames existing notes to this
+layout (no dates in file names, `_summary.md` becomes `<category>.md`) and updates every
+link, in one commit. If any link would break, it leaves the notes as they were and logs
+why. `/undo` can't revert filings from before that commit.
 
 ## Configuration
 
@@ -164,7 +174,7 @@ Everything is set in `.env` (or the env file Quadlet reads) and validated at sta
 | `CONTEXT_GIT_BRANCH` | `main` | Branch on the remote |
 | `CONTEXT_GIT_SSH_KEY` | | Deploy key for an SSH remote |
 | **Ingest** | | |
-| `YTDLP_COOKIES_FILE` | | Cookies for login-required reels. Use a throwaway Instagram account |
+| `YTDLP_COOKIES_FILE` | | Cookies for videos that need a login. Use a throwaway account |
 | `MAX_DURATION_S` | `600` | Longer videos are refused |
 | `MAX_FRAMES` | `12` | Frames given to the agent per reel |
 | **Behaviour** | | |
@@ -221,11 +231,12 @@ the same token, for example one on a laptop and one on a server. Stop one. Use
 isn't in `ALLOWED_TELEGRAM_USER_IDS`; send `/whoami` from the account you want, or run
 `bot --setup` again.
 
-**Instagram downloads fail** ("empty media response", "login required"). Instagram changes
-often; one retry often works. If it keeps failing, update yt-dlp: rebuild with
+**Downloads fail** ("empty media response", "login required", "Sign in to confirm you're
+not a bot"). The platforms change often; one retry often works. If it keeps failing, update yt-dlp: rebuild with
 `docker compose build --build-arg UPGRADE_YTDLP=1 && docker compose up -d`, or pull the
-latest reel-digest, whose lock file is kept current. Reels that need a login need
-`YTDLP_COOKIES_FILE` from a throwaway account.
+latest reel-digest, whose lock file is kept current. Videos that need a login need
+`YTDLP_COOKIES_FILE` from a throwaway account. TikTok blocks some networks altogether; send
+the video file instead. Live streams and TikTok photo posts aren't supported.
 
 **Startup errors about `.env` values.** Docker and Podman read env files literally: no
 quotes around values, and no comments after a value on the same line
@@ -260,7 +271,7 @@ uv run reel-digest idea "an app that ..."
 uv run reel-digest bot
 ```
 
-To update yt-dlp when Instagram downloads start failing, run
+To update yt-dlp when downloads start failing, run
 `uv lock --upgrade-package yt-dlp && uv sync`.
 
 ### Tests and lint
@@ -277,5 +288,5 @@ nothing. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 MIT, see [LICENSE](LICENSE).
 
-**For personal use only.** Downloading content may conflict with Instagram's terms; you
+**For personal use only.** Downloading content may conflict with the platforms' terms; you
 are responsible for how you use this tool. It never re-publishes downloaded media.

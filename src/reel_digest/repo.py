@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from . import vault
+
 if TYPE_CHECKING:
     from .config import Config
 
@@ -196,11 +198,21 @@ class ContextRepo:
         SYNC_STATE["error"] = f"{what}: {exc}"[:300]
         log.warning("notes sync: %s failed: %s", what, exc)
 
-    def prepare(self) -> None:
-        """Before the service changes the repo: commit outside edits, then pull."""
+    def prepare(self, *, upgrade: bool = True) -> None:
+        """Before the service changes the repo: commit outside edits, pull, update the layout."""
         if self.is_dirty():
             self.commit("manual: changes made outside reel-digest")
         self.pull()
+        if upgrade:
+            self._upgrade_layout()
+
+    def _upgrade_layout(self) -> None:
+        if self.is_dirty() or (self.remote and SYNC_STATE["error"]):
+            return  # renaming files while out of step with the remote would cause conflicts
+        try:
+            vault.upgrade(self)
+        except RepoError as exc:
+            log.error("%s; the notes were left as they were", exc)
 
     def pull(self) -> None:
         """Bring in changes made elsewhere. Needs a clean tree; never loses local commits."""
@@ -286,6 +298,7 @@ class ContextRepo:
                 created = True
                 log.info("copied example %s into %s: edit it to describe you", name, self.path)
         if created:
+            vault.add_obsidian_files(self)
             self.commit("reel-digest: initialise context repo")
         return created
 
@@ -315,6 +328,13 @@ class ContextRepo:
                 return note
         return None
 
+    def filed_path(self, shortcode: str) -> str | None:
+        """Repo path of a properly filed note (not an inbox placeholder), if there is one."""
+        note = self.find_note(shortcode)
+        if note is None or note.parent == self.path / "inbox":
+            return None
+        return note.relative_to(self.path).as_posix()
+
     # ---------------------------------------------------------------- guards
     def write_refusal(self, raw_path: str) -> str | None:
         """Why the agent may not write `raw_path`, or None if it may."""
@@ -342,7 +362,7 @@ class ContextRepo:
     # ------------------------------------------------------------------ undo
     def undo_last(self) -> str:
         """Revert the latest bot filing or move not yet undone. Returns its subject."""
-        self.prepare()
+        self.prepare(upgrade=False)  # touching the note now would block its own undo
         records = self.git("log", "--format=%H%x1f%s%x1f%b%x1e").split("\x1e")
         commits: list[tuple[str, str]] = []
         reverted: set[str] = set()
@@ -388,7 +408,7 @@ class ContextRepo:
         """The '## Action list' section of a category summary, or None if no such category."""
         if not re.match(r"^[A-Za-z0-9_-]+$", category):
             return None
-        path = self.path / category / "_summary.md"
+        path = self.path / category / f"{category}.md"
         if not path.is_file():
             return None
         text = path.read_text(encoding="utf-8")

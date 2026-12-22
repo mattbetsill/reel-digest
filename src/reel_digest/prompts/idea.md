@@ -67,7 +67,7 @@ When updating a page:
 
 Every time you create or update an idea, check the user's filed reels for ones that help this idea:
 
-1. Read `log.md` (one line per reel) and the category `_summary.md` files, then open the notes that look relevant.
+1. Read `log.md` (one line per reel) and the category summaries (`<category>/<category>.md`), then open the notes that look relevant.
 2. Link a reel only if it gives this idea something concrete: a tool, library, technique, pattern, warning or example the project could use. Sharing a broad topic ("both are about AI") is not enough.
 3. One line per reel, saying why it helps this idea specifically. A reel already listed keeps one line: update its reason if the idea changed, never add a second line for it. Remove a reel that no longer fits after the idea changed.
 4. Many reels may fit one idea, and the same reel may fit many ideas. Check every plausible reel, not just the first match.

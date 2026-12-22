@@ -1,4 +1,4 @@
-"""Ingest: reel link or video file -> job folder (meta.json, transcript.md, hint.txt, frames/).
+"""Ingest: video link or video file -> job folder (meta.json, transcript.md, hint.txt, frames/).
 
 The job folder is what the filing agent reads. Video and audio are deleted at the end of
 ingest; nothing but frames and text is kept, and the whole folder is removed after filing.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -19,7 +20,7 @@ from typing import Any
 
 from . import media
 from .config import Config
-from .links import ReelLink, find_reel_links
+from .links import LinkError, ReelLink, find_reel_links, resolve_link
 from .transcribe import (
     Transcriber,
     Transcript,
@@ -70,6 +71,30 @@ Downloader = Callable[[ReelLink, Path, Config], Downloaded]
 # --------------------------------------------------------------------- download
 
 
+def pick_subtitles(info: dict[str, Any]) -> str | None:
+    """The caption track in the video's own language, or None to transcribe the audio instead.
+
+    Platforms also offer machine translations into dozens of languages; those are never used.
+    """
+    manual = [k for k in (info.get("subtitles") or {}) if k != "live_chat"]
+    auto = list(info.get("automatic_captions") or {})
+    language = str(info.get("language") or "").lower()
+
+    def matching(tracks: list[str]) -> str | None:
+        same = [t for t in tracks if t.lower() == language]
+        base = language.split("-")[0]
+        return next(iter(same + [t for t in tracks if t.lower().split("-")[0] == base]), None)
+
+    if language and (track := matching(manual)):
+        return track
+    if original := next((t for t in auto if t.endswith("-orig")), None):
+        return original
+    if language and (track := matching(auto)):
+        return track
+    # One track and no stated language: it's the video's own captions (Instagram).
+    return manual[0] if len(manual) == 1 and not language else None
+
+
 def ytdlp_download(link: ReelLink, work: Path, config: Config) -> Downloaded:
     import yt_dlp
 
@@ -79,7 +104,7 @@ def ytdlp_download(link: ReelLink, work: Path, config: Config) -> Downloaded:
         "merge_output_format": "mp4",
         "writesubtitles": True,
         "writeautomaticsub": True,
-        "subtitleslangs": ["all", "-live_chat"],
+        "subtitleslangs": [],  # chosen below, once the available tracks are known
         "subtitlesformat": "vtt/srt/best",
         "playlist_items": "1",  # carousels: first video only
         "quiet": True,
@@ -99,17 +124,29 @@ def ytdlp_download(link: ReelLink, work: Path, config: Config) -> Downloaded:
                 if not entries:
                     raise DownloadFailed("that post has no video in it")
                 info = entries[0]
+            if info.get("live_status") in ("is_live", "is_upcoming") or info.get("is_live"):
+                raise DownloadFailed("That's a live stream. Send it again once it has ended.")
             duration = info.get("duration")
             if duration and duration > config.max_duration_s:
                 raise TooLong(
-                    f"That reel is {int(duration)} s long; the limit is "
+                    f"That video is {int(duration)} s long; the limit is "
                     f"{config.max_duration_s} s (MAX_DURATION_S)."
                 )
-            info = ydl.process_ie_result(info, download=True)
+            track = pick_subtitles(info)
+            ydl.params["subtitleslangs"] = [re.escape(track)] if track else []
+            try:
+                info = ydl.process_ie_result(info, download=True)
+            except yt_dlp.utils.DownloadError as exc:
+                if track is None or "subtitle" not in str(exc).lower():
+                    raise
+                # Captions are often rate-limited when the video isn't: transcribe instead.
+                log.warning("captions for %s failed; downloading without them", link.shortcode)
+                ydl.params["subtitleslangs"] = []
+                info = ydl.process_ie_result(info, download=True)
     except yt_dlp.utils.DownloadError as exc:
         reason = str(exc).replace("ERROR: ", "").splitlines()[0][:200]
         raise DownloadFailed(
-            f"Couldn't download that reel ({reason}). Try sending the video file instead."
+            f"Couldn't download that video ({reason}). Try sending the video file instead."
         ) from exc
 
     video: Path | None = None
@@ -136,8 +173,16 @@ def ytdlp_download(link: ReelLink, work: Path, config: Config) -> Downloaded:
 # ---------------------------------------------------------------------- helpers
 
 
-def _creator(info: dict[str, Any]) -> str | None:
-    handle = info.get("channel") or info.get("uploader_id") or info.get("uploader")
+# Which yt-dlp field holds the @handle differs by platform.
+_HANDLE_FIELDS = {
+    "youtube": ("uploader_id", "channel", "uploader"),
+    "tiktok": ("uploader", "channel"),
+}
+
+
+def _creator(info: dict[str, Any], source: str = "instagram") -> str | None:
+    fields = _HANDLE_FIELDS.get(source, ("channel", "uploader_id", "uploader"))
+    handle = next((info[f] for f in fields if info.get(f)), None)
     if not handle:
         return None
     handle = str(handle)
@@ -186,7 +231,7 @@ def ingest(
     downloader: Downloader = ytdlp_download,
     keep_media: bool = False,
 ) -> Job:
-    """Turn a reel URL or a local video path into a job folder under JOBS_DIR."""
+    """Turn a video URL or a local video path into a job folder under JOBS_DIR."""
     media.require_ffmpeg()
     started = time.monotonic()
 
@@ -197,8 +242,13 @@ def ingest(
     else:
         links = find_reel_links(source)
         if not links:
-            raise IngestError("That isn't an Instagram reel link or a video file.")
-        link = links[0]
+            raise IngestError("That isn't an Instagram, YouTube or TikTok link, or a video file.")
+        try:
+            link = resolve_link(links[0])
+        except LinkError as exc:
+            raise DownloadFailed(str(exc)) from exc
+        if link.source == "tiktok" and "/photo/" in link.url:
+            raise DownloadFailed("TikTok photo posts aren't supported, only videos.")
         job_id = link.shortcode
 
     job_dir = _fresh_dir(config.jobs_dir / job_id)
@@ -238,10 +288,10 @@ def ingest(
 
         meta = {
             "id": job_id,
-            "source": "video" if link is None else "instagram",
+            "source": link.source if link else "video",
             "url": link.url if link else None,
             "shortcode": job_id,
-            "creator": _creator(info),
+            "creator": _creator(info, link.source if link else "video"),
             "date": _date(info.get("upload_date")),
             "duration": round(duration, 1),
             "caption": caption or "",
@@ -283,7 +333,7 @@ def _transcribe(
     config: Config,
     transcriber: Transcriber | None,
 ) -> tuple[Transcript | None, str]:
-    """Instagram captions first, then the provider. Never raises: failure means no transcript."""
+    """Platform captions first, then the provider. Never raises: failure means no transcript."""
     if subtitles is not None:
         segments = parse_subtitles(subtitles.read_text(encoding="utf-8", errors="replace"))
         if segments:

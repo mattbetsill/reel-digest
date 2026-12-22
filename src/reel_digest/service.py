@@ -25,7 +25,7 @@ from .idea_agent import NEW, IdeaQuestion, IdeaResult, save_idea
 from .ideas import Part
 from .ingest import DownloadFailed, IngestError, cleanup_job, ingest
 from .jobs import DONE, WAITING, AwaitingChoice, JobStore, Op, Paused, ReelJob, Worker
-from .links import ReelLink, find_reel_links, strip_links
+from .links import LinkError, ReelLink, find_reel_links, resolve_link, strip_links
 from .media import MediaError
 from .repo import ContextRepo, RepoError
 from .transcribe import TranscriptionError
@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 HELP = """I keep your notes: reels you send me, and your own project ideas.
 
-Reels: send an Instagram reel link or a video. I file it into your notes.
+Reels: send an Instagram, YouTube or TikTok link, or a video. I file it into your notes.
 Ideas: /idea <your idea>, or /idea alone to talk it through in several messages or voice notes.
 Questions: any other message is a question about your reels and ideas.
 
@@ -49,8 +49,8 @@ Questions: any other message is a question about your reels and ideas.
 HELP_TOPICS = {
     "reels": """Reels
 
-Send an Instagram reel link, or the video itself. I transcribe it, check its claims and
-file a note with action items for your projects.
+Send an Instagram, YouTube or TikTok video link, or the video itself. I transcribe it,
+check its claims and file a note with action items for your projects.
 
 Anything you send in the next minute is a hint for that reel, e.g. "book rec" or "for the
 homelab". Sending another reel starts a new minute for the new one. Several links in one
@@ -197,6 +197,7 @@ class Service:
         move_fn=move_note,
         idea_fn=save_idea,
         transcribe_fn=transcribe_voice,
+        resolve_fn=resolve_link,
         asker: Asker | None = None,
     ):
         self.config = config
@@ -205,6 +206,7 @@ class Service:
         self.send_buttons = send_buttons or (lambda chat, text, buttons: send(chat, text))
         self.idea_fn = idea_fn
         self.transcribe_fn = transcribe_fn
+        self.resolve_fn = resolve_fn
         self.file_fn = file_fn
         self.ingest_fn = ingest_fn
         self.move_fn = move_fn
@@ -297,11 +299,9 @@ class Service:
         self.worker.wake()
 
     def enqueue_link(self, chat_id: int, link: ReelLink, hint: str) -> None:
-        if not hint:
-            note = self.repo.find_note(link.shortcode)
-            if note is not None and note.parent != self.repo.path / "inbox":
-                self.send(chat_id, f"Already filed: {note.relative_to(self.repo.path).as_posix()}")
-                return
+        if not hint and (known := self.repo.filed_path(link.shortcode)):
+            self.send(chat_id, f"Already filed: {known}")
+            return
         active = self.store.find_active(link.shortcode)
         if active is not None:
             if hint:
@@ -320,10 +320,20 @@ class Service:
             return self.process_idea(job)
         started = time.monotonic()
         src = Path(job.source)
+        source = job.source
+        if job.kind == "link" and (links := find_reel_links(source)) and links[0].short:
+            # A share link is new every time: find the real one before downloading it again.
+            try:
+                link = self.resolve_fn(links[0])
+            except LinkError as exc:
+                return str(exc), None
+            source = link.url
+            if not job.hint and (known := self.repo.filed_path(link.shortcode)):
+                return f"Already filed: {known}", known
         keep_source = False
         try:
             try:
-                ingested = self.ingest_fn(job.source, self.config, hint=job.hint)
+                ingested = self.ingest_fn(source, self.config, hint=job.hint)
             except DownloadFailed as exc:
                 return str(exc), None
             except (IngestError, MediaError) as exc:

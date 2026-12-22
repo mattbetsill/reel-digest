@@ -6,6 +6,7 @@ treats any error as "carry on without a transcript", never as a failed reel.
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -211,6 +212,7 @@ def _ts(text: str) -> float:
 def parse_subtitles(text: str) -> list[Segment]:
     """Parse WebVTT or SRT into segments, dropping cue numbers, markup and repeats."""
     segments: list[Segment] = []
+    shown: list[str] = []  # the previous cue's lines
     blocks = re.split(r"\r?\n\s*\r?\n", text.replace("﻿", ""))
     for block in blocks:
         lines = [ln.strip() for ln in block.strip().splitlines() if ln.strip()]
@@ -218,11 +220,14 @@ def parse_subtitles(text: str) -> list[Segment]:
         if timing_idx is None:
             continue
         start_s, _, end_s = lines[timing_idx].partition("-->")
-        body = " ".join(lines[timing_idx + 1 :])
-        body = re.sub(r"<[^>]+>", "", body).strip()
-        if not body:
+        cue = [re.sub(r"<[^>]+>", "", ln).strip() for ln in lines[timing_idx + 1 :]]
+        cue = [html.unescape(ln) for ln in cue if ln]
+        if not cue:
             continue
-        if segments and segments[-1].text == body:  # rolling auto-captions repeat lines
+        # Rolling auto-captions (YouTube) show each line again above the next one.
+        body = " ".join(ln for ln in cue if ln not in shown)
+        shown = cue
+        if not body:
             segments[-1].end = _ts(end_s)
             continue
         segments.append(Segment(_ts(start_s), _ts(end_s), body))

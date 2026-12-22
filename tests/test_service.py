@@ -10,6 +10,7 @@ from reel_digest.config import Config
 from reel_digest.file import FilingResult, UsageLimited
 from reel_digest.ingest import DownloadFailed, load_job
 from reel_digest.jobs import Paused
+from reel_digest.links import ReelLink
 from reel_digest.repo import ContextRepo
 from reel_digest.service import Service, format_reply
 
@@ -123,12 +124,12 @@ def test_text_outside_window_is_a_question(cfg, tmp_path):
 def test_known_reel_without_hint_replies_with_path(cfg, tmp_path):
     async def scenario():
         svc, sent = make_service(cfg, tmp_path)
-        note = svc.repo.path / "books" / "2026-12-08-x.md"
+        note = svc.repo.path / "books" / "x.md"
         note.parent.mkdir()
         note.write_text("---\ntitle: X\nshortcode: AAAAA1\n---\n")
         svc.on_text(1, "https://www.instagram.com/reel/AAAAA1/")
         svc.close_window(1)
-        assert sent[-1] == (1, "Already filed: books/2026-12-08-x.md")
+        assert sent[-1] == (1, "Already filed: books/x.md")
         assert queued(svc) == []
         # With a hint it is queued, to update the note.
         svc.on_text(1, "https://www.instagram.com/reel/AAAAA1/ actually for the homelab")
@@ -235,17 +236,17 @@ def test_commands(cfg, tmp_path):
     svc, _ = make_service(cfg, tmp_path)
     repo = svc.repo
     (repo.path / "log.md").write_text(
-        "# Log\n\nheader\n\n- 2026-12-08 | books | Dune | @a | books/2026-12-08-dune.md\n"
-        "- 2026-12-07 | homelab | Backups | @b | homelab/2026-12-07-backups.md\n"
+        "# Log\n\nheader\n\n- 2026-12-08 | books | Dune | @a | books/dune.md\n"
+        "- 2026-12-07 | homelab | Backups | @b | homelab/backups.md\n"
     )
     (repo.path / "index.md").write_text(
-        "# Index\n\n- [books](books/_summary.md): Book recs (1 notes)\n"
+        "# Index\n\n- [books](books/books.md): Book recs (1 notes)\n"
     )
     (repo.path / "books").mkdir()
-    (repo.path / "books" / "_summary.md").write_text(
+    (repo.path / "books" / "books.md").write_text(
         "# Books\n\n## What I've collected\nx\n\n## Action list\n- [ ] Read Dune\n\n## Notes\n- y\n"
     )
-    assert svc.cmd_recent(["1"]) == "1. 2026-12-08 Dune\n   books/2026-12-08-dune.md"
+    assert svc.cmd_recent(["1"]) == "1. 2026-12-08 Dune\n   books/dune.md"
     assert svc.cmd_categories() == "- books: Book recs (1 notes)"
     assert svc.cmd_summary(["books"]) == "books action list:\n- [ ] Read Dune"
     assert "No category 'nope'" in svc.cmd_summary(["nope"])
@@ -310,3 +311,28 @@ def test_question_message_has_date_and_tz(cfg):
     cfg.tz = "America/New_York"
     msg = question_message("what did I save last week?", cfg)
     assert "timezone America/New_York" in msg and "what did I save last week?" in msg
+
+
+def test_tiktok_share_link_already_filed_is_not_downloaded_again(cfg, tmp_path):
+    real = ReelLink("tt-7123", "https://www.tiktok.com/@a/video/7123", "tiktok")
+    seen = []
+
+    def ingest_fn(source, config, hint=""):
+        seen.append(source)
+        raise DownloadFailed("stop here")
+
+    async def scenario():
+        svc, _ = make_service(cfg, tmp_path, resolve_fn=lambda link: real, ingest_fn=ingest_fn)
+        note = svc.repo.path / "books" / "x.md"
+        note.parent.mkdir()
+        note.write_text("---\ntitle: X\nshortcode: tt-7123\n---\n")
+        svc.on_text(1, "https://vm.tiktok.com/ZMnew1/")
+        svc.close_window(1)
+        [job] = queued(svc)
+        assert svc.process_reel(job) == ("Already filed: books/x.md", "books/x.md")
+        assert seen == []
+        job.hint = "for the homelab"
+        assert svc.process_reel(job)[0] == "stop here"
+        assert seen == [real.url]
+
+    asyncio.run(scenario())

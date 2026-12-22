@@ -81,6 +81,11 @@ optional but recommended. Each covers for a failure of the layers before it.
 
    reel-digest only needs public HTTPS.
 
+Two parts of downloading are worth knowing about. YouTube's player code has to be run to get
+a video's address: yt-dlp runs it in [Deno](https://deno.com) with no permission to use the
+network, files or environment. And TikTok share links are redirects: reel-digest follows them
+only within `tiktok.com`.
+
 `verify-isolation.sh`, run inside the container, checks layers 2 and 3. It detects the
 gateway and API hosts itself, and prints PASS or FAIL for each check.
 
@@ -97,7 +102,7 @@ gateway and API hosts itself, and prints PASS or FAIL for each check.
   variables, the agent has no shell, and it can't read files outside the repo and the job
   folder.
 
-If you use Instagram cookies, use a throwaway account. The cookies file is a login
+If you use a cookies file, use a throwaway account. The cookies file is a login
 session.
 
 ## What this doesn't protect against
