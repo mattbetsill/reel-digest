@@ -50,7 +50,7 @@ sudo machinectl shell reel-digest@
 Everything from here to step 5 runs in that shell.
 
 ```sh
-git clone https://github.com/OWNER/reel-digest.git ~/reel-digest-src
+git clone https://github.com/mattbetsill/reel-digest.git ~/reel-digest-src
 cd ~/reel-digest-src
 podman build -t localhost/reel-digest:latest .
 ```

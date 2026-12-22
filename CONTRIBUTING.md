@@ -10,7 +10,7 @@ You need Python 3.11+, [uv](https://docs.astral.sh/uv/), git, and `ffmpeg`/`ffpr
 `PATH`.
 
 ```sh
-git clone https://github.com/OWNER/reel-digest.git && cd reel-digest
+git clone https://github.com/mattbetsill/reel-digest.git && cd reel-digest
 uv sync
 uv run pytest
 ```

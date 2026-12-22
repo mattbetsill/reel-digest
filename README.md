@@ -46,7 +46,7 @@ guard, container and firewall. See [Security in brief](#security-in-brief).
 ## Quick start (compose)
 
 ```sh
-git clone https://github.com/OWNER/reel-digest.git && cd reel-digest
+git clone https://github.com/mattbetsill/reel-digest.git && cd reel-digest
 cp .env.example .env && chmod 600 .env
 ```
 
